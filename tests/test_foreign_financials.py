@@ -454,6 +454,33 @@ def test_non_sec_prefers_the_home_ticker_and_says_yahoo():
     assert pack["source_summary"]["annual"] == "yahoo"
 
 
+def test_twse_confirms_ytd_thousands_and_does_not_replace_a_match():
+    import json
+    from pathlib import Path
+    import foreign_regulators as reg
+    root = Path("tests/fixtures/foreign")
+    income = json.loads((root / "twse_2330_income.json").read_text())
+    balance = json.loads((root / "twse_2330_balance.json").read_text())
+    rows = [
+        {"period_type": "quarter", "end": "2026-03-31", "Revenue": 1_134_103_440_000, "NetIncome": 572_479_752_000},
+        {"period_type": "quarter", "end": "2026-06-30", "Revenue": 1_270_380_250_000, "NetIncome": 706_561_938_000},
+        {"period_type": "quarter", "end": "2026-09-30", "Revenue": 1_494_243_284_000, "NetIncome": 763_064_422_000},
+    ]
+    kept, notes = reg.check_twse(rows, income, balance)
+    assert kept[2]["Revenue"] == 1_494_243_284_000
+    assert kept[2]["TotalAssets"] == 10_052_887_514_000
+    assert any(n.startswith("twse confirmed") for n in notes)
+    bad = [
+        {"period_type": "quarter", "end": "2026-03-31", "Revenue": 1_134_103_440_000, "NetIncome": 572_479_752_000},
+        {"period_type": "quarter", "end": "2026-06-30", "Revenue": 1_270_380_250_000, "NetIncome": 706_561_938_000},
+        {"period_type": "quarter", "end": "2026-09-30", "Revenue": 1.0, "NetIncome": 763_064_422_000},
+    ]
+    _, miss = reg.check_twse(bad, income, balance)
+    assert any("does not match" in n for n in miss)
+    assert bad[2].get("TotalAssets") is None
+    assert reg.apply_twse(rows, {"home_ticker": "2330.TW"}) == (rows, [])
+
+
 def test_issuer_profile_route_requires_auth():
     src = (Path(__file__).resolve().parents[1] / "api/server.py").read_text()
     start = src.index('@app.get("/api/issuer-profile")')

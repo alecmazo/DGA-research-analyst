@@ -485,6 +485,11 @@ def get_foreign_financials(ticker: str, profile: dict | None, *,
     # Compare native units. Yahoo for an ADR is already in the reporting currency.
     errors.extend(tie_out(sec_rows, yahoo_rows))
     merged = merge_rows(sec_rows, yahoo_rows, errors)
+    twse_notes: list[str] = []
+    import foreign_regulators as _reg
+    if _reg.adapters_enabled():
+        merged, twse_notes = _reg.apply_twse(merged, profile)
+        errors.extend(n for n in twse_notes if "does not match" in n or n.startswith("twse fetch"))
     present = presentation_currency(tk, profile)
     rows = [convert_row(r, profile, present=present, fx=fx) for r in merged]
     for row in rows:
@@ -500,6 +505,7 @@ def get_foreign_financials(ticker: str, profile: dict | None, *,
         "converted": all(r.get("converted") for r in rows) if rows else False,
         "tie_out": [e for e in errors if e.startswith("tie-out")],
         "ratio_unverified": profile.get("adr_ratio_source") == "ratio_unverified",
+        "twse": twse_notes,
     }
     return {
         "ticker": tk,
