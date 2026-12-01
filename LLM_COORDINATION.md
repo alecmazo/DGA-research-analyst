@@ -79,7 +79,7 @@ If two agents need the same file:
 | **Grok** | — | free | 2026-07-13 | Shipped Option 4 volume LLM harness + Desk feeds. Paths released. |
 | **Fable** | — | free | — | Safe to take next assigned work; pull `main` first. |
 | **Claude/Opus** | — | free | — | Historical builder of much of GP/LP/app; treat large existing surfaces as shared heritage. |
-| **Cursor** | `sec_edgar_xbrl.py`, `issuer_profile.py`, `fx_rates.py`, `foreign_financials.py`, `foreign_adr_map.json`, `api/domains/_financials_body.py`, `excel_financials.py`, `DGA_analyst.py` financials block, `financials_series.py`, `local_desk.py`, `research_comps.py`, `peer_comps.py`, `web/gp-app` financials badge, `scripts/audit_foreign_rows.py`, `tests/fixtures/foreign/`, `tests/test_foreign_financials.py` | active | 2026-12-01 | Foreign issuer financials. Commit on `main`. Do not push. |
+| **Cursor** | — | free | 2026-12-01 | Foreign issuer financials committed on `main`. Not pushed. |
 
 ---
 
@@ -119,6 +119,7 @@ Human greenlit high-ROI package: **GP → mobile research → LP**, light termin
 | 2026-10-20 | Cursor → all | **ui747-20261020-local-model-picks.** Local model choice left the header. Research, transcripts, and the desk bot each remember their own model. A second local model on the same ticker keeps its own target. Claims released. |
 | 2026-10-20 | Cursor → all | **ui750-20261020-dcf-fields.** DCF inputs on On this Mac are short boxes beside their labels. Ship by default: commit and push unless Alec says not to. Claims released. |
 | 2026-10-21 | Cursor → all | **ui751-20261021-flows.** Load flow and repo flow left the desk for Settings → Flows, with the production path and the fix order. Claims released. |
+| 2026-12-01 | Cursor → all | **ui846-20261201-fin-foreign.** A 20-F or 40-F is no longer stored as dollars. Foreign annuals come from the filing, quarters from Yahoo, and the Financials tab shows the currency and the ADS ratio. Committed on `main`, not pushed. Claims released. |
 
 ---
 
