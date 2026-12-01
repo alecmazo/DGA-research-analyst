@@ -139,6 +139,142 @@ def fetch_twse(code: str, get=None) -> tuple[dict | None, dict | None, str]:
         return None, None, f"twse fetch: {exc!s:.160}"
 
 
+ESEF_API = "https://filings.xbrl.org"
+_ESEF_CONCEPTS = {
+    "ifrs-full:Revenue": "Revenue",
+    "ifrs-full:RevenueFromContractsWithCustomers": "Revenue",
+    "ifrs-full:ProfitLossAttributableToOwnersOfParent": "NetIncome",
+}
+
+
+def _inclusive_end(period: str) -> str | None:
+    """xbrl-json durations end at the next midnight. Instants are one date."""
+    if not period or "/" in period and period.count("/") != 1:
+        return None
+    end = period.split("/", 1)[-1]
+    day = end[:10]
+    if len(day) != 10:
+        return None
+    if "/" in period and end.endswith("T00:00:00"):
+        from datetime import date, timedelta
+        try:
+            got = date.fromisoformat(day) - timedelta(days=1)
+        except ValueError:
+            return None
+        return got.isoformat()
+    return day
+
+
+def esef_annual_facts(payload: dict | None) -> list[dict]:
+    """Annual facts with no segment dimensions."""
+    facts = (payload or {}).get("facts") or {}
+    found: dict[tuple[str, str], dict] = {}
+    for fact in facts.values():
+        dims = fact.get("dimensions") or {}
+        extra = [k for k in dims if k not in ("concept", "entity", "period", "unit")]
+        if extra:
+            continue
+        metric = _ESEF_CONCEPTS.get(dims.get("concept") or "")
+        end = _inclusive_end(str(dims.get("period") or ""))
+        unit = str(dims.get("unit") or "")
+        ccy = unit.split(":")[-1] if unit else ""
+        if not metric or not end or len(ccy) != 3:
+            continue
+        # Keep the plainest annual duration. Skip a fact shorter than 300 days.
+        start = str(dims.get("period") or "").split("/", 1)[0][:10]
+        try:
+            from datetime import date
+            span = (date.fromisoformat(end) - date.fromisoformat(start)).days
+        except ValueError:
+            span = 0
+        if span < 300:
+            continue
+        found[(metric, end)] = {"metric": metric, "end": end, "value": float(fact["value"]), "currency": ccy}
+    return list(found.values())
+
+
+def check_esef(rows: list[dict], payload: dict | None) -> tuple[list[dict], list[str]]:
+    """Keep Yahoo when it already matches the ESEF annual. Fill only a blank."""
+    notes: list[str] = []
+    facts = esef_annual_facts(payload)
+    if not facts:
+        return rows, ["esef filing had no annual revenue or net income"]
+    by_end: dict[str, dict] = {}
+    for fact in facts:
+        by_end.setdefault(fact["end"], {})[fact["metric"]] = fact
+    for end, metrics in by_end.items():
+        annuals = [r for r in rows if r.get("period_type") == "annual" and r.get("end") == end]
+        if not annuals:
+            notes.append(f"esef {end} not applied: no Yahoo annual to check")
+            continue
+        row = annuals[0]
+        for metric, fact in metrics.items():
+            current = _native(row, metric)
+            if current is None:
+                row[metric] = fact["value"]
+                native = row.setdefault("metrics_json", {}).setdefault("native", {})
+                native[metric] = fact["value"]
+                row["metrics_json"]["esef_filled"] = True
+                notes.append(f"esef filled {metric} at {end}")
+            elif not _close(float(current), fact["value"]):
+                notes.append(
+                    f"esef {metric} {end} {fact['value']:.4g} does not match Yahoo {float(current):.4g}; Yahoo kept"
+                )
+            else:
+                notes.append(f"esef confirmed {metric} {end}")
+    return rows, notes
+
+
+def lookup_esef_payload(name: str, get=None) -> tuple[dict | None, str]:
+    """Exact entity name, then the newest filing that has a json_url."""
+    import requests
+    getter = get or requests.get
+    try:
+        found = getter(
+            f"{ESEF_API}/api/entities",
+            params={"filter[name]": name, "page[size]": 1},
+            timeout=30,
+            headers={"User-Agent": "dga-research-analyst research", "Accept": "application/json"},
+        )
+        entities = found.json().get("data") or []
+        if not entities:
+            return None, f"esef entity not found: {name}"
+        lei = entities[0]["attributes"]["identifier"]
+        filings = getter(
+            f"{ESEF_API}/api/filings",
+            params={"filter[entity.identifier]": lei, "sort": "-period_end", "page[size]": 5},
+            timeout=30,
+            headers={"User-Agent": "dga-research-analyst research", "Accept": "application/json"},
+        )
+        json_url = ""
+        for row in filings.json().get("data") or []:
+            json_url = (row.get("attributes") or {}).get("json_url") or ""
+            if json_url:
+                break
+        if not json_url:
+            return None, f"esef filing for {name} has no json_url"
+        if json_url.startswith("/"):
+            json_url = ESEF_API + json_url
+        payload = getter(json_url, timeout=60, headers={"User-Agent": "dga-research-analyst research"})
+        return payload.json(), ""
+    except Exception as exc:
+        return None, f"esef fetch: {exc!s:.160}"
+
+
+def apply_esef(rows: list[dict], profile: dict | None, *,
+               payload: dict | None = None, fetch=None) -> tuple[list[dict], list[str]]:
+    if not adapters_enabled() and payload is None:
+        return rows, []
+    if payload is None:
+        name = str((profile or {}).get("name") or "").strip()
+        if not name:
+            return rows, ["esef skipped: issuer has no name"]
+        payload, err = (fetch or lookup_esef_payload)(name)
+        if err:
+            return rows, [err]
+    return check_esef(rows, payload)
+
+
 def apply_twse(rows: list[dict], profile: dict | None, *,
                income: dict | None = None, balance: dict | None = None,
                fetch=None) -> tuple[list[dict], list[str]]:

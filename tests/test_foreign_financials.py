@@ -481,6 +481,26 @@ def test_twse_confirms_ytd_thousands_and_does_not_replace_a_match():
     assert reg.apply_twse(rows, {"home_ticker": "2330.TW"}) == (rows, [])
 
 
+def test_esef_confirms_annual_revenue_and_ignores_a_segment():
+    import json
+    from pathlib import Path
+    import foreign_regulators as reg
+    payload = json.loads(Path("tests/fixtures/foreign/esef_asml_fy2025.json").read_text())
+    row = {"period_type": "annual", "end": "2025-12-31", "Revenue": 32_667_300_000}
+    kept, notes = reg.check_esef([row], payload)
+    assert kept[0]["Revenue"] == 32_667_300_000
+    assert any(n == "esef confirmed Revenue 2025-12-31" for n in notes)
+    blank = {"period_type": "annual", "end": "2025-12-31"}
+    filled, notes = reg.check_esef([blank], payload)
+    assert filled[0]["Revenue"] == 32_667_300_000
+    assert any(n.startswith("esef filled") for n in notes)
+    clash = {"period_type": "annual", "end": "2025-12-31", "Revenue": 1.0}
+    kept, notes = reg.check_esef([clash], payload)
+    assert kept[0]["Revenue"] == 1.0
+    assert any("does not match" in n for n in notes)
+    assert reg.apply_esef([row], {"name": "ASML Holding N.V."}) == ([row], [])
+
+
 def test_issuer_profile_route_requires_auth():
     src = (Path(__file__).resolve().parents[1] / "api/server.py").read_text()
     start = src.index('@app.get("/api/issuer-profile")')

@@ -1,0 +1,23 @@
+{
+  "documentInfo": {"documentType": "https://xbrl.org/2021/xbrl-json"},
+  "facts": {
+    "f-rev": {
+      "value": "32667300000",
+      "dimensions": {
+        "concept": "ifrs-full:Revenue",
+        "entity": "scheme:724500Y6DUVHQD6OXN27",
+        "period": "2025-01-01T00:00:00/2026-01-01T00:00:00",
+        "unit": "iso4217:EUR"
+      }
+    },
+    "f-seg": {
+      "value": "1",
+      "dimensions": {
+        "concept": "ifrs-full:Revenue",
+        "period": "2025-01-01T00:00:00/2026-01-01T00:00:00",
+        "unit": "iso4217:EUR",
+        "ifrs-full:SegmentsAxis": "example"
+      }
+    }
+  }
+}
