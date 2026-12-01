@@ -415,6 +415,45 @@ def test_home_listing_keeps_twd_and_fx_outage_skips_comps():
     assert ff.shown_in_period_view("semiannual", "quarter") is False
 
 
+def test_non_sec_prefers_the_home_ticker_and_says_yahoo():
+    import foreign_financials as ff
+    assert ff.yahoo_symbol_order("2330.TW", {
+        "issuer_class": "non_sec", "home_ticker": "2330.TW",
+    }) == ["2330.TW"]
+    assert ff.yahoo_symbol_order("NSRGY", {
+        "issuer_class": "non_sec", "home_ticker": "",
+    }) == ["NSRGY"]
+    assert ff.yahoo_symbol_order("HTHIY", {
+        "issuer_class": "sec_stale", "home_ticker": "6501.T",
+    }) == ["6501.T", "HTHIY"]
+    assert ff.yahoo_symbol_order("TSM", {
+        "issuer_class": "fpi_20f", "home_ticker": "2330.TW",
+    }) == ["TSM", "2330.TW"]
+    profile = {
+        "ticker": "NSRGY", "issuer_class": "non_sec", "accounting_standard": None,
+        "reporting_currency": "CHF", "quote_currency": "USD", "home_ticker": "",
+        "adr_ratio_source": "ratio_unverified",
+    }
+    row = ff.convert_row(
+        {"period_type": "quarter", "fy": 2025, "fp": "Q3", "end": "2025-09-30",
+         "Revenue": 100, "source": "yahoo"},
+        profile, present="USD", fx=ff._Fx(avg={"CHF": 0.8}, end={"CHF": 0.8}),
+    )
+    assert row["source"] == "yahoo"
+    assert row["converted"] is True
+    assert row["reported_currency"] == "CHF"
+    assert "Yahoo feed, unaudited" in ff.banners_for(
+        {"rows": [row], "source_summary": {"annual": "yahoo"}, "errors": []}, profile)
+    stale = dict(profile, ticker="HTHIY", issuer_class="sec_stale", home_ticker="6501.T")
+    pack = ff.get_foreign_financials(
+        "HTHIY", stale, fx=ff._Fx(avg={"CHF": 0.8}, end={"CHF": 0.8}),
+        annual_frames={"income": None},
+        yahoo_frames={"income": None},
+    )
+    assert pack["rows"] == []
+    assert pack["source_summary"]["annual"] == "yahoo"
+
+
 def test_issuer_profile_route_requires_auth():
     src = (Path(__file__).resolve().parents[1] / "api/server.py").read_text()
     start = src.index('@app.get("/api/issuer-profile")')

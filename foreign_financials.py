@@ -474,7 +474,7 @@ def get_foreign_financials(ticker: str, profile: dict | None, *,
             loaded.get("income"), loaded.get("balance"), loaded.get("cashflow"), form=form,
         )
     if yahoo_frames is None:
-        yahoo_frames = _load_yahoo_frames(tk, profile.get("home_ticker"))
+        yahoo_frames = _load_yahoo_frames(tk, profile)
         if yahoo_frames.get("error"):
             errors.append(yahoo_frames["error"])
     yahoo_rows = rows_from_yahoo_frames(
@@ -530,14 +530,28 @@ def _load_edgar_frames(ticker: str, form: str) -> dict:
     return {"income": income, "balance": balance, "cashflow": cash}
 
 
-def _load_yahoo_frames(ticker: str, home: str | None) -> dict:
+def yahoo_symbol_order(ticker: str, profile: dict | None) -> list[str]:
+    """Non-SEC names prefer the home listing. A 20-F ADR prefers the typed ticker."""
+    tk = (ticker or "").upper()
+    home = str((profile or {}).get("home_ticker") or "").upper()
+    klass = ((profile or {}).get("issuer_class") or "")
+    if klass in ("non_sec", "sec_stale"):
+        ordered = [home, tk]
+    else:
+        ordered = [tk, home]
+    out = []
+    for sym in ordered:
+        if sym and sym not in out:
+            out.append(sym)
+    return out
+
+
+def _load_yahoo_frames(ticker: str, profile: dict | None = None) -> dict:
     try:
         import yfinance as yf
     except Exception as exc:
         return {"error": f"yfinance: {exc!s:.120}"}
-    symbols = [ticker]
-    if home and home.upper() != (ticker or "").upper():
-        symbols.append(home)
+    symbols = yahoo_symbol_order(ticker, profile if isinstance(profile, dict) else None)
     last = "empty"
     for sym in symbols:
         try:
