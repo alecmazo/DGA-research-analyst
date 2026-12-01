@@ -1,0 +1,32 @@
+{
+  "TSM": {
+    "home_ticker": "2330.TW",
+    "adr_ratio": 5,
+    "accounting_standard": "IFRS",
+    "reporting_currency": "TWD"
+  },
+  "ASML": {
+    "home_ticker": "ASML.AS",
+    "adr_ratio": 1,
+    "accounting_standard": "us-gaap",
+    "reporting_currency": "EUR"
+  },
+  "NVO": {
+    "home_ticker": "NOVO-B.CO",
+    "adr_ratio": 1,
+    "accounting_standard": "IFRS",
+    "reporting_currency": "DKK"
+  },
+  "SONY": {
+    "home_ticker": "6758.T",
+    "adr_ratio": 1,
+    "accounting_standard": "IFRS",
+    "reporting_currency": "JPY"
+  },
+  "BABA": {
+    "home_ticker": "9988.HK",
+    "adr_ratio": 8,
+    "accounting_standard": "us-gaap",
+    "reporting_currency": "CNY"
+  }
+}

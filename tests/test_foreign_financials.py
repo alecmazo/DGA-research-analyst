@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from pathlib import Path
 
 import sec_edgar_xbrl as edgar
@@ -122,3 +123,103 @@ def test_audit_lists_only_20f_and_40f():
     assert [h["ticker"] for h in hits] == ["TSM"]
     assert hits[0]["form"] == "20-F"
     assert foreign_annual_hit("AAPL", "0000320193", subs["AAPL"]) is None
+
+
+def _profile(ticker, exchange, submissions, yahoo, home=None, asof="2026-12-01"):
+    import issuer_profile as ip
+    return ip.build_issuer_profile(
+        ticker, exchange_row=exchange, submissions=submissions,
+        yahoo_info=yahoo, home_yahoo_info=home, asof=asof,
+    )
+
+
+def test_shop_is_domestic_after_moving_off_40f():
+    import issuer_profile as ip
+    profile = _profile(
+        "SHOP",
+        {"cik": "0001594805", "name": "SHOPIFY INC.", "exchange": "Nasdaq"},
+        _load("shop_submissions.json"),
+        {"currency": "USD", "financialCurrency": "USD"},
+    )
+    assert profile["issuer_class"] == "domestic"
+    assert profile["latest_annual_form"] == "10-K"
+    assert profile["accounting_standard"] == "us-gaap"
+    assert profile["quote_currency"] == "USD"
+    filing = ip.classify_issuer(
+        {"cik": "0001594805"}, _load("shop_submissions.json"), asof="2026-12-01")
+    assert filing[0] == "domestic"
+
+
+def test_tsm_profile_uses_seed_ratio_and_yahoo_currencies():
+    profile = _profile(
+        "TSM",
+        {"cik": "0001046179", "name": "TAIWAN SEMICONDUCTOR MANUFACTURING CO LTD", "exchange": "NYSE"},
+        _load("tsm_submissions.json"),
+        {"currency": "USD", "financialCurrency": "TWD", "sharesOutstanding": 5_000_000_000},
+        {"sharesOutstanding": 25_000_000_000},
+    )
+    assert profile["issuer_class"] == "fpi_20f"
+    assert profile["accounting_standard"] == "IFRS"
+    assert profile["reporting_currency"] == "TWD"
+    assert profile["quote_currency"] == "USD"
+    assert profile["is_adr"] is True
+    assert profile["home_ticker"] == "2330.TW"
+    assert profile["adr_ratio"] == 5
+    assert profile["adr_ratio_source"] == "seed"
+
+
+def test_ratio_must_sit_near_an_integer_and_ignores_sec_shares():
+    import issuer_profile as ip
+    assert ip.derive_adr_ratio(25_000_000_000, 5_000_000_000) == (5, "shares_outstanding")
+    assert ip.derive_adr_ratio(27_000_000_000, 5_000_000_000)[1] == "ratio_unverified"
+    near = ip.derive_adr_ratio(5_020_000, 1_000_000)
+    assert near == (5, "shares_outstanding")
+    profile = _profile(
+        "ZZZ",
+        {"cik": "0000000999", "name": "ZZZ ADR", "exchange": "NYSE"},
+        _load("tsm_submissions.json"),
+        {"currency": "USD", "financialCurrency": "TWD", "sharesOutstanding": 1_000_000},
+        {"sharesOutstanding": 5_400_000},
+    )
+    assert profile["adr_ratio_source"] == "ratio_unverified"
+    assert profile["adr_ratio"] is None
+
+
+def test_stale_20f_is_sec_stale_and_unsponsored_is_non_sec():
+    import issuer_profile as ip
+    stale = {
+        "filings": {"recent": {
+            "form": ["20-F"],
+            "filingDate": ["2020-06-01"],
+            "reportDate": ["2019-12-31"],
+            "accessionNumber": ["0000000000-20-000001"],
+        }}
+    }
+    klass, _filing = ip.classify_issuer(
+        {"cik": "0000001111", "name": "HITACHI"}, stale, asof="2026-12-01")
+    assert klass == "sec_stale"
+    klass2, _ = ip.classify_issuer(None, None, asof="2026-12-01")
+    assert klass2 == "non_sec"
+
+
+def test_fx_average_and_end_from_fixture_and_twd_skips_ecb():
+    import fx_rates as fx
+    series = [
+        (date(2025, 1, 2), 32.0),
+        (date(2025, 1, 3), 32.4),
+        (date(2025, 12, 31), 31.0),
+    ]
+    assert fx.avg_rate("TWD", "2025-01-01", "2025-01-03", series=series, fetch=False) == 32.2
+    assert fx.end_rate("TWD", "2025-01-04", series=series, fetch=False) == 32.4
+    assert fx.end_rate("USD", "2025-01-04", fetch=False) == 1.0
+    assert "TWD" not in fx.ECB_CURRENCIES
+    assert fx._fetch_frankfurter("TWD", date(2025, 1, 1), date(2025, 1, 3)) == []
+    assert abs(fx.frankfurter_to_local_per_usd(1.25) - 0.8) < 1e-9
+
+
+def test_issuer_profile_route_requires_auth():
+    src = (Path(__file__).resolve().parents[1] / "api/server.py").read_text()
+    start = src.index('@app.get("/api/issuer-profile")')
+    chunk = src[start:start + 700]
+    assert "_claims_or_401" in chunk
+    assert "GP only" in chunk

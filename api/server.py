@@ -4146,6 +4146,23 @@ def _claims_or_401(request: Request) -> dict:
     raise HTTPException(status_code=401, detail="Authentication required")
 
 
+@app.get("/api/issuer-profile")
+def issuer_profile_debug(request: Request, ticker: str = ""):
+    """Desk debug: how a ticker is classified before financials are stored."""
+    claims = _claims_or_401(request)
+    if claims.get("role") not in ("gp", "admin"):
+        raise HTTPException(403, "GP only")
+    tk = (ticker or "").upper().strip()
+    if not tk:
+        raise HTTPException(400, "ticker is required")
+    import issuer_profile as _issuer
+    if _PSYCOPG2_OK and os.environ.get("DATABASE_URL"):
+        profile = _issuer.cached_issuer_profile(tk, _fund_conn)
+    else:
+        profile = _issuer.get_issuer_profile(tk, conn=None)
+    return {"ok": True, "profile": profile}
+
+
 _EARNINGS_INFLIGHT = threading.Semaphore(3)
 
 
