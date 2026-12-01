@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -80,8 +81,14 @@ def main() -> int:
     finally:
         conn.close()
 
+    cache: dict[str, dict] = {}
+
     def _subs(cik: str):
-        return edgar.fetch_submissions(cik, user_agent=ua or None)
+        # One download per CIK, paced under the SEC ten-request guidance.
+        if cik not in cache:
+            time.sleep(0.15)
+            cache[cik] = edgar.fetch_submissions(cik, user_agent=ua or None)
+        return cache[cik]
 
     hits = audit(pairs, _subs)
     if not hits:

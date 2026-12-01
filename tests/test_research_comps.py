@@ -10,7 +10,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import research_comps as rc
-import tests.test_excel_model as em_tests
+
+# Load the sibling by path. A full-suite run also collects apps/sliw-agent/tests,
+# and that package occupies the name `tests`.
+import importlib.util
+_excel_spec = importlib.util.spec_from_file_location(
+    "excel_model_tests", Path(__file__).with_name("test_excel_model.py"))
+em_tests = importlib.util.module_from_spec(_excel_spec)
+_excel_spec.loader.exec_module(em_tests)
 
 
 SAMPLE_PEERS = {

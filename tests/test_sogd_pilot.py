@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
@@ -189,7 +190,12 @@ class SogdPilotTests(unittest.TestCase):
     def test_no_intro_rotation_and_optional_voice_rotation(self):
         from datetime import date, timedelta
         from podcast_sogd import SOGD_STYLE, _script_payload, voice_for_day, writer_instructions
-        from tests.test_sogd_pipeline import _audio, _script, _stories
+        # The sliw suite also uses the package name `tests`, so load the sibling by path.
+        _spec = importlib.util.spec_from_file_location(
+            "sogd_pipeline_tests", ROOT / "tests" / "test_sogd_pipeline.py")
+        _pipe = importlib.util.module_from_spec(_spec)
+        _spec.loader.exec_module(_pipe)
+        _audio, _script, _stories = _pipe._audio, _pipe._script, _pipe._stories
 
         self.assertNotIn("intros", SOGD_STYLE)
         source = (ROOT / "podcast_sogd.py").read_text(encoding="utf-8")
