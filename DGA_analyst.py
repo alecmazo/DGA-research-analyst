@@ -2246,6 +2246,8 @@ def fetch_market_snapshot(ticker: str) -> dict:
         if out["previous_close"] is None and prev and float(prev) > 0:
             out["previous_close"] = float(prev)
         if mcap:
+            # Yahoo's market cap for an ADR is the listing quote (USD per ADS
+            # times ADS count). That matches financials converted to the same quote.
             out["market_cap"] = float(mcap)
         if yh:
             out["year_high"] = float(yh)
@@ -10647,6 +10649,28 @@ def _analyze_ticker_impl(ticker: str, *, system_prompt: str, generate_gamma: boo
         primary_ok = False
         _excel_data = None
         _db_data = None
+        _foreign_locked = False
+        try:
+            import foreign_financials as _ff
+            import issuer_profile as _ip
+            _fprof = _ip.get_issuer_profile(ticker)
+            if _ff.route_for(_fprof) == "foreign":
+                _fres = _ff.get_foreign_financials(ticker, _fprof)
+                if _fres.get("rows"):
+                    data = _ff.to_verified_data(_fres, _fprof)
+                    verified_block = xlsx_edgar.format_verified_block(data)
+                    primary_ok = True
+                    _foreign_locked = True
+                    print(
+                        f"   🌐 {ticker}: {_fprof.get('issuer_class')} "
+                        f"{data.get('latest_filing_type')} "
+                        f"{data.get('reported_currency') or ''}"
+                        f"→{data.get('currency') or ''}",
+                        flush=True,
+                    )
+        except Exception as _ffe:  # noqa: BLE001
+            print(f"   ⚠️  Foreign financials path skipped ({_ffe!s:.140})", flush=True)
+            _foreign_locked = False
 
         def _sec_download_timeout(timeout_s: float = 25.0, retry: bool = False) -> bool:
             """Download latest 10-K/10-Q Excel with a hard wall-clock cap.
@@ -10732,278 +10756,279 @@ def _analyze_ticker_impl(ticker: str, *, system_prompt: str, generate_gamma: boo
 
         # 1) Optional DB load for multi-year annual history (never sole source
         #    for the latest quarter — that always comes from live EDGAR below).
-        _ck()
-        _emit_progress(on_progress, "financials", 0.08,
-                       "Live EDGAR financials (primary)…")
-        print(
-            f"   🌐 EDGAR-first financials for {llm_provider} "
-            f"(SEC Excel primary; store = multi-year fallback only)",
-            flush=True,
-        )
-        try:
-            _db_data = xlsx_edgar.extract_financials_from_db(ticker)
-            if _db_data:
-                _dq = (_db_data.get("quarterly") or {}).get("current") or {}
-                print(
-                    f"   🗄  company_financials (history only): "
-                    f"{len(_db_data.get('annuals') or [])} annual(s), "
-                    f"store_quarter={_dq.get('fp')}/{_dq.get('end') or '—'}",
-                    flush=True,
-                )
-        except Exception as _dbe:  # noqa: BLE001
-            print(f"   ⚠️  company_financials DB load failed ({_dbe!s:.120})", flush=True)
-            _db_data = None
-
-        _age = _quarter_age_days(_db_data)
-        # A stored quarter younger than this is enough. Live SEC Excel was
-        # adding 1–2 minutes (50s + cooldown + retry) on every report, which
-        # is why a name we already follow took ~9 minutes.
-        _fresh_days = float(os.environ.get("ANALYZE_STORE_FRESH_DAYS") or "140")
-        _store_ok = (
-            _db_looks_usable(_db_data)
-            and _age is not None
-            and _age <= _fresh_days
-        )
-        _need_sec = not _store_ok
-
-        # 2) Live SEC Excel pull — same budget for every engine (Grok was at
-        # 35s and got rate-limited empty; DeepSeek at 45s succeeded).
-        if _store_ok:
-            _stored_end = ""
+        if not _foreign_locked:
+            _ck()
+            _emit_progress(on_progress, "financials", 0.08,
+                           "Live EDGAR financials (primary)…")
+            print(
+                f"   🌐 EDGAR-first financials for {llm_provider} "
+                f"(SEC Excel primary; store = multi-year fallback only)",
+                flush=True,
+            )
             try:
-                _qc0 = ((_db_data or {}).get("quarterly") or {}).get("current") or {}
-                _stored_end = str(_qc0.get("end") or "")[:10]
-                if not _stored_end:
-                    _anns0 = (_db_data or {}).get("annuals") or []
-                    _stored_end = str((_anns0[0] if _anns0 else {}).get("end") or "")[:10]
-            except Exception:
-                _stored_end = ""
-            _edgar_end = latest_edgar_period(ticker)
-            if edgar_period_is_newer(_stored_end, _edgar_end):
-                print(
-                    f"   🌐 {ticker}: EDGAR period {_edgar_end} is newer than "
-                    f"stored {_stored_end or '—'} — pulling the filing",
-                    flush=True,
-                )
-                _store_ok = False
-                _need_sec = True
-        if _store_ok:
-            data = _db_data
-            try:
-                verified_block = xlsx_edgar.format_verified_block(data)
-                primary_ok = True
-                _qc = (data.get("quarterly") or {}).get("current") or {}
-                _msg = (
-                    f"Stored financials · {_qc.get('fp') or 'Q'}/"
-                    f"{_qc.get('end') or '—'} · {int(_age)}d old · skipped live SEC"
-                )
-                print(f"   ✅ {ticker}: {_msg}", flush=True)
-                _emit_progress(on_progress, "financials", 0.22, _msg)
-            except Exception as _se:
-                print(f"   ⚠️  store format failed ({_se!s:.120}); will try SEC", flush=True)
-                primary_ok = False
-                _need_sec = True
-        if _need_sec:
-            # One attempt when we already have a store. Two attempts only if
-            # the store has nothing.
-            _budget = float(os.environ.get("EDGAR_PULL_BUDGET_S") or "25")
-            _sec_download_timeout(_budget, retry=not _db_looks_usable(_db_data))
-            try:
-                _excel_data = xlsx_edgar.extract_financials(ticker)
-                _xq = (_excel_data or {}).get("quarterly") or {}
-                _xa = (_excel_data or {}).get("annuals") or []
-                print(
-                    f"   📑 SEC Excel: {len(_xa)} annual col(s), "
-                    f"quarter={(_xq.get('current') or {}).get('fp')}/"
-                    f"{(_xq.get('current') or {}).get('end') or '—'} "
-                    f"(source=excel_xbrl)",
-                    flush=True,
-                )
-            except Exception as exc:  # noqa: BLE001
-                print(f"   ⚠️  Excel reader raised: {exc!s:.160}", flush=True)
-                _excel_data = None
-                # One more full download+extract cycle if files missing after "success"
-                if "No SEC XBRL Excel" in str(exc) or "not found" in str(exc).lower():
-                    print("   🔁 Retrying SEC Excel after empty extract…", flush=True)
-                    _sec_download_timeout(min(60.0, _budget + 10.0))
-                    try:
-                        _excel_data = xlsx_edgar.extract_financials(ticker)
-                        _xq = (_excel_data or {}).get("quarterly") or {}
-                        _xa = (_excel_data or {}).get("annuals") or []
-                        print(
-                            f"   📑 SEC Excel (retry): {len(_xa)} annual col(s), "
-                            f"quarter={(_xq.get('current') or {}).get('fp')}/"
-                            f"{(_xq.get('current') or {}).get('end') or '—'}",
-                            flush=True,
-                        )
-                    except Exception as exc2:  # noqa: BLE001
-                        print(f"   ⚠️  Excel retry also failed: {exc2!s:.160}", flush=True)
-                        _excel_data = None
-        else:
-            _excel_data = None
-
-        # 3) Merge — prefer live Excel quarterly ALWAYS when present.
-        # If Excel is missing, do NOT quietly treat DB as EDGAR-equivalent:
-        # try companyfacts next (still SEC), only then DB.
-        _ck()
-        _emit_progress(on_progress, "financials", 0.22, "Building verified financials…")
-        _store_fallback_data = None
-        try:
-            # When Excel failed, strip quarterly from DB for the merge so we
-            # don't label store quarters as PRIMARY without an EDGAR attempt
-            # succeeding — annuals from DB still keep multi-year history.
-            _db_for_merge = _db_data
-            if _excel_data is None and _db_data:
-                print(
-                    "   ⚠️  Live EDGAR Excel unavailable — will try companyfacts "
-                    "before accepting store quarterly numbers",
-                    flush=True,
-                )
-            data = xlsx_edgar.merge_primary_financials(_db_for_merge, _excel_data)
-            if data and (data.get("annuals") or data.get("quarterly")):
-                # If we only have store quarterly (no excel), force companyfacts
-                # pass below by treating as incomplete when excel was intended.
-                _qsrc = data.get("quarterly_source") or ""
-                if (not primary_ok) and _excel_data is None and _qsrc == "company_financials_db":
+                _db_data = xlsx_edgar.extract_financials_from_db(ticker)
+                if _db_data:
+                    _dq = (_db_data.get("quarterly") or {}).get("current") or {}
                     print(
-                        "   ⚠️  PRIMARY would be store-only for latest Q — "
-                        "deferring to companyfacts SEC API",
+                        f"   🗄  company_financials (history only): "
+                        f"{len(_db_data.get('annuals') or [])} annual(s), "
+                        f"store_quarter={_dq.get('fp')}/{_dq.get('end') or '—'}",
                         flush=True,
                     )
-                    primary_ok = False
-                    # Keep data as fallback if companyfacts also fails
-                    _store_fallback_data = data
-                else:
-                    verified_block = xlsx_edgar.format_verified_block(data)
-                    primary_ok = True
-                    _store_fallback_data = None
-                _qc = (data.get("quarterly") or {}).get("current") or {}
-                print(
-                    f"   ✅ merge candidate (source={data.get('source')}, "
-                    f"q_src={data.get('quarterly_source')}, "
-                    f"latest_Q={_qc.get('fp')}/{_qc.get('end') or '—'}, "
-                    f"annuals={len(data.get('annuals') or [])}"
-                    f"{'' if primary_ok else ', pending companyfacts'})",
-                    flush=True,
-                )
-                try:
-                    if _excel_data:
-                        xlsx_edgar.upsert_extract_to_company_financials(_excel_data)
-                except Exception as _ue:
-                    print(f"   ⚠️  DB upsert of SEC extract skipped: {_ue!s:.100}", flush=True)
-            else:
-                print(f"   ⚠️  Merge produced no annuals/quarters for {ticker}", flush=True)
-                _store_fallback_data = None
-        except Exception as _me:  # noqa: BLE001
-            print(f"   ⚠️  merge_primary_financials failed: {_me!s:.160}", flush=True)
-            _store_fallback_data = None
-            for _cand, _label in ((_excel_data, "Excel"), (_db_data, "DB")):
-                if _cand and (_cand.get("annuals") or _cand.get("quarterly")):
-                    data = _cand
-                    try:
-                        if _label == "Excel":
-                            verified_block = xlsx_edgar.format_verified_block(data)
-                            primary_ok = True
-                            print(f"   ✅ Using {_label} extract as PRIMARY (merge failed)", flush=True)
-                            break
-                        else:
-                            _store_fallback_data = _cand
-                            print(f"   ⚠️  Holding {_label} as fallback only", flush=True)
-                    except Exception:
-                        pass
+            except Exception as _dbe:  # noqa: BLE001
+                print(f"   ⚠️  company_financials DB load failed ({_dbe!s:.120})", flush=True)
+                _db_data = None
 
-        # 4) companyfacts (SEC JSON API) if live Excel missed — still EDGAR,
-        #    not the local store. Only after that accept store fallback.
-        if not primary_ok and not _db_looks_usable(_db_data):
-            print(f"   Falling back to SEC companyfacts API (budget 30s)…", flush=True)
-            _emit_progress(on_progress, "financials", 0.18, "SEC companyfacts fallback…")
-            try:
-                import concurrent.futures as _cf
-                pool = _cf.ThreadPoolExecutor(max_workers=1)
+            _age = _quarter_age_days(_db_data)
+            # A stored quarter younger than this is enough. Live SEC Excel was
+            # adding 1–2 minutes (50s + cooldown + retry) on every report, which
+            # is why a name we already follow took ~9 minutes.
+            _fresh_days = float(os.environ.get("ANALYZE_STORE_FRESH_DAYS") or "140")
+            _store_ok = (
+                _db_looks_usable(_db_data)
+                and _age is not None
+                and _age <= _fresh_days
+            )
+            _need_sec = not _store_ok
+
+            # 2) Live SEC Excel pull — same budget for every engine (Grok was at
+            # 35s and got rate-limited empty; DeepSeek at 45s succeeded).
+            if _store_ok:
+                _stored_end = ""
                 try:
-                    fut = pool.submit(
-                        edgar.extract_financials, ticker, get_sec_user_agent())
-                    _ed_data = fut.result(timeout=30.0)
-                except _cf.TimeoutError:
-                    print("   ⚠️  companyfacts timed out (30s)", flush=True)
-                    _ed_data = None
-                    try:
-                        fut.cancel()
-                    except Exception:
-                        pass
-                finally:
-                    try:
-                        pool.shutdown(wait=False, cancel_futures=True)
-                    except TypeError:
-                        pool.shutdown(wait=False)
-                _ed_ann = (_ed_data or {}).get("annuals", []) if isinstance(_ed_data, dict) else []
-                if _ed_ann:
-                    # Prefer companyfacts quarterly over store when Excel missed
-                    if _store_fallback_data:
-                        try:
-                            data = xlsx_edgar.merge_primary_financials(
-                                _store_fallback_data, _ed_data)
-                        except Exception:
-                            data = _ed_data
-                    else:
-                        data = _ed_data
-                    try:
-                        _ed_ttm = xlsx_edgar._compute_ttm(
-                            data.get("annuals") or _ed_ann,
-                            data.get("quarterly") or _ed_data.get("quarterly") or {})
-                        if _ed_ttm:
-                            data["ttm"] = _ed_ttm
-                    except Exception:
-                        pass
-                    try:
-                        verified_block = xlsx_edgar.format_verified_block(data)
-                    except Exception:
-                        verified_block = edgar.format_verified_block(data)
-                    primary_ok = True
-                    print(f"   ✅ Loaded {len(_ed_ann)} annual rows via companyfacts", flush=True)
-                elif _store_fallback_data is not None:
-                    data = _store_fallback_data
-                    verified_block = xlsx_edgar.format_verified_block(data)
-                    verified_block = (
-                        "⚠️ NOTE: Live SEC Excel download failed (rate limit). "
-                        "Figures below are from the company_financials store — "
-                        "cross-check against EDGAR if numbers look stale.\n\n"
-                        + verified_block
+                    _qc0 = ((_db_data or {}).get("quarterly") or {}).get("current") or {}
+                    _stored_end = str(_qc0.get("end") or "")[:10]
+                    if not _stored_end:
+                        _anns0 = (_db_data or {}).get("annuals") or []
+                        _stored_end = str((_anns0[0] if _anns0 else {}).get("end") or "")[:10]
+                except Exception:
+                    _stored_end = ""
+                _edgar_end = latest_edgar_period(ticker)
+                if edgar_period_is_newer(_stored_end, _edgar_end):
+                    print(
+                        f"   🌐 {ticker}: EDGAR period {_edgar_end} is newer than "
+                        f"stored {_stored_end or '—'} — pulling the filing",
+                        flush=True,
                     )
+                    _store_ok = False
+                    _need_sec = True
+            if _store_ok:
+                data = _db_data
+                try:
+                    verified_block = xlsx_edgar.format_verified_block(data)
                     primary_ok = True
-                    print("   ⚠️  Using store fallback after companyfacts miss", flush=True)
-                elif data is None and _ed_data is not None:
-                    data = _ed_data
-            except Exception as exc2:  # noqa: BLE001
-                print(f"   ❌ EDGAR fallback also failed: {exc2!s:.160}", flush=True)
-                if _store_fallback_data is not None:
-                    data = _store_fallback_data
+                    _qc = (data.get("quarterly") or {}).get("current") or {}
+                    _msg = (
+                        f"Stored financials · {_qc.get('fp') or 'Q'}/"
+                        f"{_qc.get('end') or '—'} · {int(_age)}d old · skipped live SEC"
+                    )
+                    print(f"   ✅ {ticker}: {_msg}", flush=True)
+                    _emit_progress(on_progress, "financials", 0.22, _msg)
+                except Exception as _se:
+                    print(f"   ⚠️  store format failed ({_se!s:.120}); will try SEC", flush=True)
+                    primary_ok = False
+                    _need_sec = True
+            if _need_sec:
+                # One attempt when we already have a store. Two attempts only if
+                # the store has nothing.
+                _budget = float(os.environ.get("EDGAR_PULL_BUDGET_S") or "25")
+                _sec_download_timeout(_budget, retry=not _db_looks_usable(_db_data))
+                try:
+                    _excel_data = xlsx_edgar.extract_financials(ticker)
+                    _xq = (_excel_data or {}).get("quarterly") or {}
+                    _xa = (_excel_data or {}).get("annuals") or []
+                    print(
+                        f"   📑 SEC Excel: {len(_xa)} annual col(s), "
+                        f"quarter={(_xq.get('current') or {}).get('fp')}/"
+                        f"{(_xq.get('current') or {}).get('end') or '—'} "
+                        f"(source=excel_xbrl)",
+                        flush=True,
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    print(f"   ⚠️  Excel reader raised: {exc!s:.160}", flush=True)
+                    _excel_data = None
+                    # One more full download+extract cycle if files missing after "success"
+                    if "No SEC XBRL Excel" in str(exc) or "not found" in str(exc).lower():
+                        print("   🔁 Retrying SEC Excel after empty extract…", flush=True)
+                        _sec_download_timeout(min(60.0, _budget + 10.0))
+                        try:
+                            _excel_data = xlsx_edgar.extract_financials(ticker)
+                            _xq = (_excel_data or {}).get("quarterly") or {}
+                            _xa = (_excel_data or {}).get("annuals") or []
+                            print(
+                                f"   📑 SEC Excel (retry): {len(_xa)} annual col(s), "
+                                f"quarter={(_xq.get('current') or {}).get('fp')}/"
+                                f"{(_xq.get('current') or {}).get('end') or '—'}",
+                                flush=True,
+                            )
+                        except Exception as exc2:  # noqa: BLE001
+                            print(f"   ⚠️  Excel retry also failed: {exc2!s:.160}", flush=True)
+                            _excel_data = None
+            else:
+                _excel_data = None
+
+            # 3) Merge — prefer live Excel quarterly ALWAYS when present.
+            # If Excel is missing, do NOT quietly treat DB as EDGAR-equivalent:
+            # try companyfacts next (still SEC), only then DB.
+            _ck()
+            _emit_progress(on_progress, "financials", 0.22, "Building verified financials…")
+            _store_fallback_data = None
+            try:
+                # When Excel failed, strip quarterly from DB for the merge so we
+                # don't label store quarters as PRIMARY without an EDGAR attempt
+                # succeeding — annuals from DB still keep multi-year history.
+                _db_for_merge = _db_data
+                if _excel_data is None and _db_data:
+                    print(
+                        "   ⚠️  Live EDGAR Excel unavailable — will try companyfacts "
+                        "before accepting store quarterly numbers",
+                        flush=True,
+                    )
+                data = xlsx_edgar.merge_primary_financials(_db_for_merge, _excel_data)
+                if data and (data.get("annuals") or data.get("quarterly")):
+                    # If we only have store quarterly (no excel), force companyfacts
+                    # pass below by treating as incomplete when excel was intended.
+                    _qsrc = data.get("quarterly_source") or ""
+                    if (not primary_ok) and _excel_data is None and _qsrc == "company_financials_db":
+                        print(
+                            "   ⚠️  PRIMARY would be store-only for latest Q — "
+                            "deferring to companyfacts SEC API",
+                            flush=True,
+                        )
+                        primary_ok = False
+                        # Keep data as fallback if companyfacts also fails
+                        _store_fallback_data = data
+                    else:
+                        verified_block = xlsx_edgar.format_verified_block(data)
+                        primary_ok = True
+                        _store_fallback_data = None
+                    _qc = (data.get("quarterly") or {}).get("current") or {}
+                    print(
+                        f"   ✅ merge candidate (source={data.get('source')}, "
+                        f"q_src={data.get('quarterly_source')}, "
+                        f"latest_Q={_qc.get('fp')}/{_qc.get('end') or '—'}, "
+                        f"annuals={len(data.get('annuals') or [])}"
+                        f"{'' if primary_ok else ', pending companyfacts'})",
+                        flush=True,
+                    )
                     try:
+                        if _excel_data:
+                            xlsx_edgar.upsert_extract_to_company_financials(_excel_data)
+                    except Exception as _ue:
+                        print(f"   ⚠️  DB upsert of SEC extract skipped: {_ue!s:.100}", flush=True)
+                else:
+                    print(f"   ⚠️  Merge produced no annuals/quarters for {ticker}", flush=True)
+                    _store_fallback_data = None
+            except Exception as _me:  # noqa: BLE001
+                print(f"   ⚠️  merge_primary_financials failed: {_me!s:.160}", flush=True)
+                _store_fallback_data = None
+                for _cand, _label in ((_excel_data, "Excel"), (_db_data, "DB")):
+                    if _cand and (_cand.get("annuals") or _cand.get("quarterly")):
+                        data = _cand
+                        try:
+                            if _label == "Excel":
+                                verified_block = xlsx_edgar.format_verified_block(data)
+                                primary_ok = True
+                                print(f"   ✅ Using {_label} extract as PRIMARY (merge failed)", flush=True)
+                                break
+                            else:
+                                _store_fallback_data = _cand
+                                print(f"   ⚠️  Holding {_label} as fallback only", flush=True)
+                        except Exception:
+                            pass
+
+            # 4) companyfacts (SEC JSON API) if live Excel missed — still EDGAR,
+            #    not the local store. Only after that accept store fallback.
+            if not primary_ok and not _db_looks_usable(_db_data):
+                print(f"   Falling back to SEC companyfacts API (budget 30s)…", flush=True)
+                _emit_progress(on_progress, "financials", 0.18, "SEC companyfacts fallback…")
+                try:
+                    import concurrent.futures as _cf
+                    pool = _cf.ThreadPoolExecutor(max_workers=1)
+                    try:
+                        fut = pool.submit(
+                            edgar.extract_financials, ticker, get_sec_user_agent())
+                        _ed_data = fut.result(timeout=30.0)
+                    except _cf.TimeoutError:
+                        print("   ⚠️  companyfacts timed out (30s)", flush=True)
+                        _ed_data = None
+                        try:
+                            fut.cancel()
+                        except Exception:
+                            pass
+                    finally:
+                        try:
+                            pool.shutdown(wait=False, cancel_futures=True)
+                        except TypeError:
+                            pool.shutdown(wait=False)
+                    _ed_ann = (_ed_data or {}).get("annuals", []) if isinstance(_ed_data, dict) else []
+                    if _ed_ann:
+                        # Prefer companyfacts quarterly over store when Excel missed
+                        if _store_fallback_data:
+                            try:
+                                data = xlsx_edgar.merge_primary_financials(
+                                    _store_fallback_data, _ed_data)
+                            except Exception:
+                                data = _ed_data
+                        else:
+                            data = _ed_data
+                        try:
+                            _ed_ttm = xlsx_edgar._compute_ttm(
+                                data.get("annuals") or _ed_ann,
+                                data.get("quarterly") or _ed_data.get("quarterly") or {})
+                            if _ed_ttm:
+                                data["ttm"] = _ed_ttm
+                        except Exception:
+                            pass
+                        try:
+                            verified_block = xlsx_edgar.format_verified_block(data)
+                        except Exception:
+                            verified_block = edgar.format_verified_block(data)
+                        primary_ok = True
+                        print(f"   ✅ Loaded {len(_ed_ann)} annual rows via companyfacts", flush=True)
+                    elif _store_fallback_data is not None:
+                        data = _store_fallback_data
                         verified_block = xlsx_edgar.format_verified_block(data)
                         verified_block = (
-                            "⚠️ NOTE: Live SEC pull failed. Store figures only.\n\n"
+                            "⚠️ NOTE: Live SEC Excel download failed (rate limit). "
+                            "Figures below are from the company_financials store — "
+                            "cross-check against EDGAR if numbers look stale.\n\n"
                             + verified_block
                         )
                         primary_ok = True
-                    except Exception:
-                        pass
-                if data is None:
-                    verified_block = (
-                        f"## ⚠️ Financial Data Unavailable\n\n"
-                        f"Automated extraction failed for **{ticker}**. "
-                        f"Error: {exc2}\n\n"
-                        f"The analysis below relies on the model's training data and "
-                        f"publicly available information only. No SEC XBRL figures "
-                        f"have been verified."
-                    )
-                    data = {"ticker": ticker, "errors": [str(exc2)]}
+                        print("   ⚠️  Using store fallback after companyfacts miss", flush=True)
+                    elif data is None and _ed_data is not None:
+                        data = _ed_data
+                except Exception as exc2:  # noqa: BLE001
+                    print(f"   ❌ EDGAR fallback also failed: {exc2!s:.160}", flush=True)
+                    if _store_fallback_data is not None:
+                        data = _store_fallback_data
+                        try:
+                            verified_block = xlsx_edgar.format_verified_block(data)
+                            verified_block = (
+                                "⚠️ NOTE: Live SEC pull failed. Store figures only.\n\n"
+                                + verified_block
+                            )
+                            primary_ok = True
+                        except Exception:
+                            pass
+                    if data is None:
+                        verified_block = (
+                            f"## ⚠️ Financial Data Unavailable\n\n"
+                            f"Automated extraction failed for **{ticker}**. "
+                            f"Error: {exc2}\n\n"
+                            f"The analysis below relies on the model's training data and "
+                            f"publicly available information only. No SEC XBRL figures "
+                            f"have been verified."
+                        )
+                        data = {"ticker": ticker, "errors": [str(exc2)]}
 
         if verified_block is None:
             verified_block = ""
 
         # Multi-year trend: DO NOT re-hit SEC when DB already supplied history
         # (was stacking 429 waits of 60–300s during interactive Analyze).
-        if primary_ok and _db_looks_usable(_db_data):
+        if _foreign_locked or (primary_ok and _db_looks_usable(_db_data)):
             print("   ⚡ Skip multi-year companyfacts trend (store already multi-year)",
                   flush=True)
         else:
@@ -11117,6 +11142,9 @@ def _analyze_ticker_impl(ticker: str, *, system_prompt: str, generate_gamma: boo
             "did not run, to fill or override financial tables.\n"
             "5. EPS, Revenue, FCF, Debt, Cash must appear as numeric figures investors "
             "can audit (e.g. 1288.0, 4.49, 5.7%), not prose descriptors.\n"
+            "6. State the currency on every financial table. Never mix NT$ and US$ "
+            "(or any other pair) in one table. When both are known, quote the "
+            "native-currency growth next to the converted figure.\n"
         )
         user_msg = (
             f"DATE: {today}\n"

@@ -97,7 +97,9 @@ def test_sync_marks_foreign_and_does_not_store():
         "analyst": type("A", (), {"get_sec_user_agent": staticmethod(lambda: "DGA Test test@example.com")})(),
     }
     import sec_edgar_xbrl as edgar_mod
+    import issuer_profile as ip
     edgar_mod.extract_financials_history = _extract
+    ip.get_issuer_profile = lambda *a, **k: {"issuer_class": "domestic", "ticker": "ASML"}
     exec(ast.get_source_segment(src, fn), ns)
     out = ns["_sync_one_ticker_financials"]("ASML", excel=False)
     assert out["stored"] == 0
@@ -215,6 +217,202 @@ def test_fx_average_and_end_from_fixture_and_twd_skips_ecb():
     assert "TWD" not in fx.ECB_CURRENCIES
     assert fx._fetch_frankfurter("TWD", date(2025, 1, 1), date(2025, 1, 3)) == []
     assert abs(fx.frankfurter_to_local_per_usd(1.25) - 0.8) < 1e-9
+
+
+def _edgar_is(end, lines):
+    import pandas as pd
+    rows = []
+    for concept, standard, val in lines:
+        rows.append({
+            "concept": concept,
+            "standard_concept": standard,
+            "abstract": False,
+            "dimension": False,
+            "is_breakdown": False,
+            f"{end} (FY)": val,
+        })
+    return pd.DataFrame(rows)
+
+
+def _profile_fx(ccy, rate):
+    import foreign_financials as ff
+    return ff._Fx(avg={ccy: rate}, end={ccy: rate})
+
+
+def test_tsm_20f_converts_twd_and_keeps_yahoo_quarters():
+    import pandas as pd
+    import foreign_financials as ff
+    end = "2025-12-31"
+    income = _edgar_is(end, [
+        ("ifrs-full_Revenue", "Revenue", 3_809_054_300_000),
+        ("ifrs-full_ProfitLossAttributableToOwnersOfParent",
+         "ProfitLossAttributableToOwnersOfParent", 1_697_604_000_000),
+        ("ifrs-full_DilutedEarningsLossPerShare", "DilutedEarningsPerShare", 65.5),
+    ])
+    profile = {
+        "ticker": "TSM", "issuer_class": "fpi_20f", "accounting_standard": "IFRS",
+        "reporting_currency": "TWD", "quote_currency": "USD",
+        "home_ticker": "2330.TW", "adr_ratio": 5, "adr_ratio_source": "seed",
+        "name": "TSMC", "cik": "0001046179",
+    }
+    yahoo_income = pd.DataFrame(
+        {
+            pd.Timestamp("2026-09-30"): [900e9, 400e9],
+            pd.Timestamp("2026-06-30"): [800e9, 350e9],
+            pd.Timestamp("2026-03-31"): [700e9, 300e9],
+        },
+        index=["Total Revenue", "Net Income"],
+    )
+    rate = 3_809_054_300_000 / 121_423_500_000
+    result = ff.get_foreign_financials(
+        "TSM", profile,
+        annual_frames={"income": income, "balance": None, "cashflow": None},
+        yahoo_frames={"income": yahoo_income, "balance": None, "cashflow": None},
+        fx=_profile_fx("TWD", rate),
+    )
+    annual = next(r for r in result["rows"] if r["period_type"] == "annual" and r["end"] == end)
+    assert annual["reported_currency"] == "TWD"
+    assert annual["currency"] == "USD"
+    assert annual["converted"] is True
+    assert annual["metrics_json"]["native"]["Revenue"] == 3_809_054_300_000
+    assert annual["metrics_json"]["native"]["NetIncome"] == 1_697_604_000_000
+    assert abs(annual["Revenue"] - 121_423_500_000) / 121_423_500_000 < 0.02
+    assert abs(annual["DilutedEPS"] - (65.5 * 5 / rate)) < 1e-6
+    ends = {r["end"] for r in result["rows"] if r["period_type"] == "quarter"}
+    assert "2026-09-30" in ends
+    again = ff.get_foreign_financials(
+        "TSM", profile,
+        annual_frames={"income": income, "balance": None, "cashflow": None},
+        yahoo_frames={"income": yahoo_income, "balance": None, "cashflow": None},
+        fx=_profile_fx("TWD", rate),
+    )
+    assert [r["end"] for r in again["rows"]] == [r["end"] for r in result["rows"]]
+    assert ff.route_for({"issuer_class": "domestic"}) == "domestic"
+
+
+def test_asml_eur_is_labeled_and_not_stored_as_raw_dollars():
+    import foreign_financials as ff
+    income = _edgar_is("2025-12-31", [
+        ("us-gaap_Revenues", "Revenue", 32_667_300_000),
+        ("us-gaap_NetIncomeLoss", "NetIncomeLoss", 7_000_000_000),
+    ])
+    profile = {
+        "ticker": "ASML", "issuer_class": "fpi_20f", "accounting_standard": "us-gaap",
+        "reporting_currency": "EUR", "quote_currency": "USD",
+        "home_ticker": "ASML.AS", "adr_ratio": 1, "adr_ratio_source": "seed",
+    }
+    result = ff.get_foreign_financials(
+        "ASML", profile,
+        annual_frames={"income": income, "balance": None, "cashflow": None},
+        yahoo_frames={"income": None},
+        fx=_profile_fx("EUR", 0.92),
+    )
+    row = result["rows"][0]
+    assert row["reported_currency"] == "EUR"
+    assert row["metrics_json"]["native"]["Revenue"] == 32_667_300_000
+    assert row["currency"] == "USD"
+    assert row["Revenue"] != 32_667_300_000
+
+
+def test_sony_baba_nvo_native_years():
+    import foreign_financials as ff
+    sony_income = _edgar_is("2026-03-31", [
+        ("ifrs-full_Revenue", "Revenue", 12_479_600_000_000),
+        ("ifrs-full_ProfitLossAttributableToOwnersOfParent",
+         "ProfitLossAttributableToOwnersOfParent", -326_900_000_000),
+    ])
+    sony = ff.get_foreign_financials(
+        "SONY",
+        {"ticker": "SONY", "issuer_class": "fpi_20f", "accounting_standard": "IFRS",
+         "reporting_currency": "JPY", "quote_currency": "USD",
+         "home_ticker": "6758.T", "adr_ratio": 1, "adr_ratio_source": "seed"},
+        annual_frames={"income": sony_income, "balance": None, "cashflow": None},
+        yahoo_frames={"income": None},
+        fx=_profile_fx("JPY", 150),
+    )
+    native = sony["rows"][0]["metrics_json"]["native"]
+    assert native["Revenue"] == 12_479_600_000_000
+    assert native["NetIncome"] == -326_900_000_000
+    assert "8993000000000" not in json.dumps(sony)
+
+    baba_income = _edgar_is("2026-03-31", [
+        ("us-gaap_Revenues", "Revenue", 1_023_670_000_000),
+    ])
+    baba = ff.get_foreign_financials(
+        "BABA",
+        {"ticker": "BABA", "issuer_class": "fpi_20f", "accounting_standard": "us-gaap",
+         "reporting_currency": "CNY", "quote_currency": "USD",
+         "home_ticker": "9988.HK", "adr_ratio": 8, "adr_ratio_source": "seed"},
+        annual_frames={"income": baba_income, "balance": None, "cashflow": None},
+        yahoo_frames={"income": None},
+        fx=_profile_fx("CNY", 7.2),
+    )
+    assert baba["rows"][0]["metrics_json"]["native"]["Revenue"] == 1_023_670_000_000
+    assert baba["rows"][0]["adr_ratio"] == 8
+
+    nvo_income = _edgar_is("2025-12-31", [
+        ("ifrs-full_Revenue", "Revenue", 309_064_000_000),
+        ("ifrs-full_ProfitLossAttributableToOwnersOfParent",
+         "ProfitLossAttributableToOwnersOfParent", 102_434_000_000),
+    ])
+    nvo = ff.get_foreign_financials(
+        "NVO",
+        {"ticker": "NVO", "issuer_class": "fpi_20f", "accounting_standard": "IFRS",
+         "reporting_currency": "DKK", "quote_currency": "USD",
+         "home_ticker": "NOVO-B.CO", "adr_ratio": 1, "adr_ratio_source": "seed"},
+        annual_frames={"income": nvo_income, "balance": None, "cashflow": None},
+        yahoo_frames={"income": None},
+        fx=_profile_fx("DKK", 6.5),
+    )
+    native = nvo["rows"][0]["metrics_json"]["native"]
+    assert native["Revenue"] == 309_064_000_000
+    assert native["NetIncome"] == 102_434_000_000
+
+
+def test_home_listing_keeps_twd_and_fx_outage_skips_comps():
+    import pandas as pd
+    import foreign_financials as ff
+    from research_comps import _comps_skip_reason
+    income = _edgar_is("2025-12-31", [
+        ("ifrs-full_Revenue", "Revenue", 3_809_054_300_000),
+    ])
+    profile = {
+        "ticker": "2330.TW", "issuer_class": "non_sec", "accounting_standard": "IFRS",
+        "reporting_currency": "TWD", "quote_currency": "TWD",
+        "home_ticker": "2330.TW", "adr_ratio": 5, "adr_ratio_source": "seed",
+    }
+    result = ff.get_foreign_financials(
+        "2330.TW", profile,
+        annual_frames={"income": income, "balance": None, "cashflow": None},
+        yahoo_frames={"income": None},
+        fx=_profile_fx("TWD", 32),
+    )
+    # non_sec does not read the 20-F frames. Feed the same native row as a Yahoo annual-like quarter.
+    yahoo = pd.DataFrame(
+        {pd.Timestamp("2025-12-31"): [3_809_054_300_000]},
+        index=["Total Revenue"],
+    )
+    result = ff.get_foreign_financials(
+        "2330.TW", profile, annual_frames=None,
+        yahoo_frames={"income": yahoo, "balance": None, "cashflow": None},
+        fx=_profile_fx("TWD", 32),
+    )
+    row = result["rows"][0]
+    assert row["currency"] == "TWD"
+    assert row["Revenue"] == 3_809_054_300_000
+    assert "Yahoo feed, unaudited" in ff.banners_for(result, profile)
+
+    blocked = ff.convert_row(
+        {"period_type": "annual", "fy": 2025, "fp": "FY", "end": "2025-12-31",
+         "Revenue": 100, "source": "yahoo"},
+        {"ticker": "NSRGY", "reporting_currency": "CHF", "quote_currency": "USD",
+         "issuer_class": "non_sec", "home_ticker": None, "adr_ratio_source": "ratio_unverified"},
+        present="USD", fx=ff._Fx(),
+    )
+    assert blocked["converted"] is False
+    assert blocked["currency"] == "CHF"
+    assert _comps_skip_reason({"converted": False, "currency": "CHF"}) == "converted=false"
+    assert ff.shown_in_period_view("semiannual", "quarter") is False
 
 
 def test_issuer_profile_route_requires_auth():

@@ -25,6 +25,7 @@ _KEEP = (
     "operating_income", "net_income", "diluted_eps", "eps",
     "operating_cash_flow", "free_cash_flow", "cash", "total_debt",
     "stockholders_equity", "equity",
+    "currency", "source", "accounting_standard",
 )
 
 

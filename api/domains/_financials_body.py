@@ -1182,6 +1182,23 @@ def _ensure_financials_table() -> None:
                         "lease_liability_noncurrent"):
                 cur.execute(
                     f"ALTER TABLE company_financials ADD COLUMN IF NOT EXISTS {col} NUMERIC")
+            for col, typ in (
+                ("currency", "TEXT DEFAULT 'USD'"),
+                ("reported_currency", "TEXT"),
+                ("fx_rate", "NUMERIC"),
+                ("fx_basis", "TEXT"),
+                ("accounting_standard", "TEXT"),
+                ("source", "TEXT DEFAULT 'sec_edgar_xbrl'"),
+                ("source_asof", "DATE"),
+                ("adr_ratio", "NUMERIC"),
+                ("converted", "BOOLEAN"),
+            ):
+                cur.execute(
+                    f"ALTER TABLE company_financials ADD COLUMN IF NOT EXISTS {col} {typ}")
+            cur.execute("UPDATE company_financials SET currency='USD' WHERE currency IS NULL")
+            cur.execute("""
+                UPDATE company_financials SET source='sec_edgar_xbrl' WHERE source IS NULL
+            """)
             conn.commit()
     except Exception as e:
         print(f"❌ _ensure_financials_table failed: {e!s:.300}", flush=True)
@@ -1198,15 +1215,34 @@ def _store_financials_rows(ticker: str, cik, entity_name, rows: list,
         return 0
     meta_cols = ["ticker", "cik", "entity_name", "period_type", "fy", "fp",
                  "period_end", "period_start", "filed", "accession", "derived"]
+    prov_cols = ["currency", "reported_currency", "fx_rate", "fx_basis",
+                 "accounting_standard", "source", "source_asof", "adr_ratio", "converted"]
     num_cols = list(_FIN_COLMAP.values())
-    all_cols = meta_cols + num_cols + ["metrics_json"]
+    all_cols = meta_cols + num_cols + ["metrics_json"] + prov_cols
     ph = ",".join(["%s"] * len(all_cols))
+    rank_sql = """
+        CASE COALESCE({alias}, 'sec_edgar_xbrl')
+          WHEN 'sec_edgar_20f' THEN 50
+          WHEN 'sec_edgar_40f' THEN 50
+          WHEN 'sec_edgar_xbrl' THEN 40
+          WHEN 'esef' THEN 30
+          WHEN 'regulator' THEN 30
+          WHEN 'yahoo' THEN 20
+          WHEN 'llm_pdf' THEN 10
+          ELSE 0
+        END
+    """
+    upd = [c for c in all_cols if c not in ("ticker", "period_type", "period_end")]
+    set_clause = ",".join(f"{c}=EXCLUDED.{c}" for c in upd) + ", updated_at=now()"
     if overwrite:
-        upd = [c for c in all_cols if c not in ("ticker", "period_type", "period_end")]
-        set_clause = ",".join(f"{c}=EXCLUDED.{c}" for c in upd) + ", updated_at=now()"
         conflict = f"ON CONFLICT (ticker, period_type, period_end) DO UPDATE SET {set_clause}"
     else:
-        conflict = "ON CONFLICT (ticker, period_type, period_end) DO NOTHING"
+        # A higher-trust source may replace a lower one. Equals stay put.
+        conflict = (
+            f"ON CONFLICT (ticker, period_type, period_end) DO UPDATE SET {set_clause} "
+            f"WHERE {rank_sql.format(alias='company_financials.source')} "
+            f"< {rank_sql.format(alias='EXCLUDED.source')}"
+        )
     sql = (f"INSERT INTO company_financials ({','.join(all_cols)}) VALUES ({ph}) "
            f"{conflict}")
     def _num(v):
@@ -1222,9 +1258,19 @@ def _store_financials_rows(ticker: str, cik, entity_name, rows: list,
                     (r.get("start") or None), (r.get("filed") or None),
                     (r.get("accession") or None), bool(r.get("derived"))]
             vals += [_num(r.get(metric)) for metric in _FIN_COLMAP]
-            # metrics_json is unused by the dashboard/comps path and roughly
-            # doubles row size — keep NULL to stay lean at S&P-scale coverage.
-            vals.append(None)
+            native = r.get("metrics_json")
+            vals.append(json.dumps(native) if isinstance(native, (dict, list)) else None)
+            vals += [
+                r.get("currency") or "USD",
+                r.get("reported_currency"),
+                _num(r.get("fx_rate")),
+                r.get("fx_basis"),
+                r.get("accounting_standard"),
+                r.get("source") or "sec_edgar_xbrl",
+                (str(r.get("source_asof") or r.get("filed") or "")[:10] or None),
+                _num(r.get("adr_ratio")),
+                r.get("converted") if isinstance(r.get("converted"), bool) else None,
+            ]
             cur.execute(sql, vals)
             n += max(0, cur.rowcount or 0)
             _upgrade_debt_columns(cur, ticker, r, _num)
@@ -1387,6 +1433,62 @@ def _fin_is_rate_limit_error(msg: str) -> bool:
     m = (msg or "").lower()
     return any(x in m for x in ("429", "rate limit", "rate-limit", "too many requests",
                                 "throttle", "slow down"))
+
+
+def _fin_provenance(row: dict | None) -> dict:
+    """Currency, source, and ADS ratio for the Financials badge."""
+    row = row or {}
+    ratio = row.get("adr_ratio")
+    try:
+        ratio_n = float(ratio) if ratio is not None else None
+    except (TypeError, ValueError):
+        ratio_n = None
+    fx = row.get("fx_rate")
+    try:
+        fx_n = float(fx) if fx is not None else None
+    except (TypeError, ValueError):
+        fx_n = None
+    reported = row.get("reported_currency") or row.get("currency") or "USD"
+    present = row.get("currency") or "USD"
+    standard = row.get("accounting_standard") or ""
+    source = row.get("source") or "sec_edgar_xbrl"
+    basis = row.get("fx_basis") or ""
+    bits = []
+    if standard:
+        bits.append(standard)
+    if reported and present and str(reported).upper() != str(present).upper():
+        rate = f"{fx_n:.4g}" if fx_n else "n/a"
+        bits.append(f"{reported}→{present} @{basis or 'avg'} {rate}")
+    elif present:
+        bits.append(str(present))
+    if source == "yahoo":
+        bits.append("Yahoo")
+    elif source in ("sec_edgar_20f", "sec_edgar_40f"):
+        bits.append("SEC 20-F + Yahoo" if source.endswith("20f") else "SEC 40-F + Yahoo")
+    elif source == "llm_pdf":
+        bits.append("AI-extracted")
+    else:
+        bits.append("SEC 10-K/10-Q")
+    label = " · ".join(b for b in bits if b)
+    banners = []
+    if row.get("converted") is False:
+        banners.append("FX unavailable — figures left in the reporting currency")
+    if source == "yahoo":
+        banners.append("Yahoo feed, unaudited")
+    if source == "llm_pdf":
+        banners.append("AI-extracted")
+    return {
+        "label": label,
+        "currency": present,
+        "reported_currency": reported,
+        "accounting_standard": standard or None,
+        "source": source,
+        "fx_rate": fx_n,
+        "fx_basis": basis or None,
+        "adr_ratio": ratio_n,
+        "converted": row.get("converted"),
+        "banners": banners,
+    }
 
 
 def _fin_period_public(row: dict | None) -> dict | None:
@@ -1578,6 +1680,29 @@ def _fin_excel_latest_upsert(ticker: str, budget_s: float = 45.0) -> dict:
     return out
 
 
+def _sync_foreign_ticker(ticker: str, profile: dict) -> dict:
+    """20-F / 40-F annual plus Yahoo interim. Does not write non-USD as dollars."""
+    import foreign_financials as _ff
+    res = _ff.get_foreign_financials(ticker, profile)
+    rows = res.get("rows") or []
+    errors = list(res.get("errors") or [])
+    if not rows:
+        _fin_mark_no_data(ticker, (errors or ["no foreign rows"])[0][:180])
+        return {"stored": 0, "periods": 0, "errors": errors, "foreign": True,
+                "entity": res.get("entity_name")}
+    try:
+        stored = int(_store_financials_rows(
+            ticker, res.get("cik"), res.get("entity_name"), rows, overwrite=False) or 0)
+    except Exception as exc:
+        errors.append(f"{ticker} store failed: {exc!s:.120}")
+        stored = 0
+    return {
+        "stored": stored, "facts_stored": stored, "periods": len(rows),
+        "entity": res.get("entity_name"), "errors": errors, "foreign": True,
+        "rate_limited": False,
+    }
+
+
 def _sync_one_ticker_financials(ticker: str, years_back: int = 10,
                                 max_rate_retries: int = 3,
                                 skip_if_stored: bool = True,
@@ -1594,6 +1719,14 @@ def _sync_one_ticker_financials(ticker: str, years_back: int = 10,
     """
     if skip_if_stored and _fin_ticker_already_stored(ticker):
         return {"stored": 0, "periods": 0, "skipped": True, "errors": []}
+    try:
+        import issuer_profile as _ip
+        import foreign_financials as _ff
+        _prof = _ip.get_issuer_profile(ticker)
+        if _ff.route_for(_prof) == "foreign":
+            return _sync_foreign_ticker(ticker, _prof)
+    except Exception as _route_err:
+        print(f"[fin sync] {ticker} classifier skipped ({_route_err!s:.120})", flush=True)
     import sec_edgar_xbrl as _edgar
     try:
         ua = analyst.get_sec_user_agent()
@@ -5883,6 +6016,7 @@ def financials_dashboard(ticker: str, request: Request, period_type: str = "annu
             "metric_history": metric_history,
             # Filing freshness — store is 10-Q/10-K XBRL only (not earnings 8-Ks)
             "latest_period": latest_period,
+            "provenance": _fin_provenance(rows[-1] if rows else {}),
             "earnings_8k_pending_10q": earnings_pending,
             "notes": {
                 "wacc": "WACC est.: 9% CoE / 4.3% after-tax CoD, book-equity weighted (no beta).",

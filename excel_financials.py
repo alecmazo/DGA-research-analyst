@@ -1058,6 +1058,14 @@ def _db_row_to_period(r: dict) -> dict[str, Any]:
         "accession": r.get("accession") or "",
         "filed": (r.get("filed").isoformat()[:10] if hasattr(r.get("filed"), "isoformat")
                   else str(r.get("filed") or "")[:10]),
+        "currency": r.get("currency"),
+        "reported_currency": r.get("reported_currency"),
+        "fx_rate": r.get("fx_rate"),
+        "fx_basis": r.get("fx_basis"),
+        "accounting_standard": r.get("accounting_standard"),
+        "source": r.get("source"),
+        "adr_ratio": r.get("adr_ratio"),
+        "converted": r.get("converted"),
     }
     for col, metric in _DB_TO_METRIC.items():
         v = r.get(col)
@@ -1285,6 +1293,7 @@ def extract_financials_from_db(ticker: str) -> Optional[dict[str, Any]]:
 
     latest_end = (quarterly.get("current") or {}).get("end") or (annuals[0].get("end") if annuals else "")
     latest_filing_type = "10-Q" if quarterly.get("current") else "10-K"
+    head = (annuals[0] if annuals else {}) or {}
 
     return {
         "ticker": tkr,
@@ -1311,7 +1320,14 @@ def extract_financials_from_db(ticker: str) -> Optional[dict[str, Any]]:
         "quarterly": quarterly,
         "ttm": ttm or {},
         "errors": [],
-        "source": "company_financials_db",
+        "source": head.get("source") or "company_financials_db",
+        "currency": head.get("currency"),
+        "reported_currency": head.get("reported_currency"),
+        "accounting_standard": head.get("accounting_standard"),
+        "fx_rate": head.get("fx_rate"),
+        "fx_basis": head.get("fx_basis"),
+        "adr_ratio": head.get("adr_ratio"),
+        "converted": head.get("converted"),
         "as_of_period_end": latest_end,
     }
 
@@ -1551,6 +1567,15 @@ def format_verified_block(data: dict) -> str:
     lines.append(f"=== VERIFIED FINANCIAL DATA FOR {data['ticker']} ===")
     lines.append(f"Entity: {data.get('entity_name','')} (source: SEC EDGAR XBRL)")
     lines.append(f"LATEST_FILING_TYPE: {data.get('latest_filing_type','')}")
+    try:
+        import foreign_financials as _ff
+        _prov = _ff.provenance_line(data)
+        if _prov:
+            lines.append(_prov)
+        for _banner in (data.get("banners") or []):
+            lines.append(f"NOTE: {_banner}")
+    except Exception:
+        pass
 
     latest = data.get("latest_filings", {})
     if "10-K" in latest:

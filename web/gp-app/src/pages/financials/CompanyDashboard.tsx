@@ -519,8 +519,17 @@ export function CompanyDashboard({
                 )}
               </div>
               <div className={styles.secMeta}>
-                SEC 10-K/10-Q XBRL store · {dash.period_type || period} · zero
+                {dash.provenance?.label || 'SEC 10-K/10-Q XBRL store'} · {dash.period_type || period} · zero
                 LLM tokens
+                {dash.provenance?.adr_ratio ? (
+                  <>
+                    <br />
+                    1 ADS = {Number(dash.provenance.adr_ratio)} shares
+                  </>
+                ) : null}
+                {(dash.provenance?.banners || []).map((banner) => (
+                  <div key={banner} className={styles.finBanner}>{banner}</div>
+                ))}
                 {dash.latest_period?.period_end && (
                   <>
                     <br />

@@ -134,6 +134,18 @@ export type Dashboard = {
   industry?: string
   business_summary?: string
   period_type?: string
+  provenance?: {
+    label?: string
+    currency?: string
+    reported_currency?: string
+    accounting_standard?: string | null
+    source?: string
+    fx_rate?: number | null
+    fx_basis?: string | null
+    adr_ratio?: number | null
+    converted?: boolean | null
+    banners?: string[]
+  }
   series?: DashSeriesPoint[]
   forecasts_pending?: boolean
   next_earnings_date?: string | null

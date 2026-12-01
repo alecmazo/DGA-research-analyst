@@ -724,6 +724,11 @@ def resolve_peer_tickers(
         sym = (c.get("symbol") or c.get("ticker") or "").strip().upper()
         if not sym or sym == target:
             continue
+        if c.get("converted") is False:
+            continue
+        _ccy = str(c.get("currency") or "USD").upper()
+        if _ccy not in ("", "USD"):
+            continue
         if c.get("market_cap"):
             try:
                 mcaps[sym] = float(c["market_cap"])

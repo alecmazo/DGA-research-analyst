@@ -10,6 +10,18 @@ import re
 from typing import Any, Optional
 
 
+def _comps_skip_reason(row: dict | None) -> str:
+    """Non-USD presentation and an FX miss stay out of comps."""
+    if not row:
+        return ""
+    if row.get("converted") is False:
+        return "converted=false"
+    ccy = str(row.get("currency") or "USD").upper()
+    if ccy not in ("", "USD"):
+        return f"presentation currency {ccy}"
+    return ""
+
+
 def _f(v: Any) -> Optional[float]:
     if v is None or v == "":
         return None
@@ -135,7 +147,8 @@ def metrics_batch(tickers: list[str]) -> dict[str, dict]:
                     """
                     SELECT DISTINCT ON (ticker)
                            ticker, revenue, net_income, free_cash_flow,
-                           shares_outstanding, diluted_shares
+                           shares_outstanding, diluted_shares,
+                           currency, converted
                       FROM company_financials
                      WHERE ticker = ANY(%s) AND period_type='annual'
                      ORDER BY ticker, period_end DESC
@@ -143,6 +156,10 @@ def metrics_batch(tickers: list[str]) -> dict[str, dict]:
                     (syms,),
                 )
                 for r in cur.fetchall() or []:
+                    reason = _comps_skip_reason(r)
+                    if reason:
+                        print(f"[research_comps] skip {r.get('ticker')}: {reason}", flush=True)
+                        continue
                     fin_map[(r.get("ticker") or "").upper()] = dict(r)
         except Exception as e:
             print(f"[research_comps] metrics: {e!s:.160}", flush=True)
@@ -324,7 +341,8 @@ def load(ticker: str, limit: int = 8) -> dict[str, Any]:
                            diluted_shares, shares_outstanding, total_debt,
                            long_term_debt, short_term_debt, cash,
                            short_term_investments, stockholders_equity,
-                           net_margin, ebitda_margin, period_end, fy
+                           net_margin, ebitda_margin, period_end, fy,
+                           currency, converted
                       FROM company_financials
                      WHERE ticker = ANY(%s) AND period_type='annual'
                      ORDER BY ticker, period_end DESC
@@ -332,6 +350,10 @@ def load(ticker: str, limit: int = 8) -> dict[str, Any]:
                     (cand,),
                 )
                 for r in cur.fetchall() or []:
+                    reason = _comps_skip_reason(r)
+                    if reason:
+                        print(f"[research_comps] skip {r.get('ticker')}: {reason}", flush=True)
+                        continue
                     fin_map[(r.get("ticker") or "").upper()] = dict(r)
                 cur.execute(
                     """
