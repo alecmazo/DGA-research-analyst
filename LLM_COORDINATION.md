@@ -79,6 +79,7 @@ If two agents need the same file:
 | **Grok** | — | free | 2026-07-13 | Shipped Option 4 volume LLM harness + Desk feeds. Paths released. |
 | **Fable** | — | free | — | Safe to take next assigned work; pull `main` first. |
 | **Claude/Opus** | — | free | — | Historical builder of much of GP/LP/app; treat large existing surfaces as shared heritage. |
+| **Cursor** | `sec_edgar_xbrl.py`, `issuer_profile.py`, `fx_rates.py`, `foreign_financials.py`, `foreign_adr_map.json`, `api/domains/_financials_body.py`, `excel_financials.py`, `DGA_analyst.py` financials block, `financials_series.py`, `local_desk.py`, `research_comps.py`, `peer_comps.py`, `web/gp-app` financials badge, `scripts/audit_foreign_rows.py`, `tests/fixtures/foreign/`, `tests/test_foreign_financials.py` | active | 2026-12-01 | Foreign issuer financials. Commit on `main`. Do not push. |
 
 ---
 

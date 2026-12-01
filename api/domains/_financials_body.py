@@ -1614,6 +1614,16 @@ def _sync_one_ticker_financials(ticker: str, years_back: int = 10,
         try:
             res = _edgar.extract_financials_history(
                 ticker, years_back=years_back, user_agent=ua)
+            if res.get("foreign_non_usd"):
+                # 20-F/40-F or non-USD / ifrs-full facts. Do not write them as USD.
+                _fin_mark_no_data(ticker, "foreign_non_usd")
+                return {
+                    "stored": 0, "periods": 0, "facts_stored": 0,
+                    "entity": res.get("entity_name"),
+                    "errors": ["foreign_non_usd"],
+                    "foreign_non_usd": True,
+                    "rate_limited": False,
+                }
             rows = res.get("rows") or []
             periods_seen = len(rows)
             entity = res.get("entity_name")
@@ -1782,6 +1792,16 @@ def _run_financials_sync(job_id: str, tickers: list, years_back: int,
                          updated=updated,
                          label=f"↷ Skip {tk} (already stored) ({i+1}/{len(tickers)}) "
                                f"· +{names_ok} new")
+                    _fin_advance_cursor(tk)
+                    continue
+                if r.get("foreign_non_usd"):
+                    names_fail += 1
+                    consecutive_rl = 0
+                    _set(stored=total_stored, done=i + 1, names_ok=names_ok,
+                         names_skip=names_skip, names_fail=names_fail,
+                         updated=updated,
+                         label=f"↷ {tk} foreign filer, not stored as USD "
+                               f"({i+1}/{len(tickers)})")
                     _fin_advance_cursor(tk)
                     continue
                 periods = int(r.get("stored") or 0)

@@ -644,19 +644,121 @@ def _days(start: str, end: str) -> int:
 
 
 def _iter_facts(companyfacts: dict, tag: str, unit_preference: Iterable[str]) -> list[dict]:
-    """Return flat list of fact entries for a us-gaap tag, annotated with unit."""
+    """Return flat list of fact entries for a us-gaap tag, annotated with unit.
+
+    Money requested in USD stays in USD. A missing USD unit returns nothing
+    rather than the first unit on the tag (ASML EUR and SONY JPY were stored
+    as dollars).
+    """
     us_gaap = companyfacts.get("facts", {}).get("us-gaap", {})
     entry = us_gaap.get(tag)
     if not entry:
         return []
     units = entry.get("units", {})
-    for u in unit_preference:
+    prefs = [str(u) for u in unit_preference]
+    for u in prefs:
         if u in units:
             return [{**row, "_unit": u, "_tag": tag} for row in units[u]]
-    # Fallback: return first unit found.
+    if any(p == "USD" or p.startswith("USD/") for p in prefs):
+        return []
+    # Non-money tags (shares) may still use the only unit the filer reported.
     for u, rows in units.items():
         return [{**row, "_unit": u, "_tag": tag} for row in rows]
     return []
+
+
+_REVENUE_UNIT_TAGS = (
+    "Revenues",
+    "RevenueFromContractWithCustomerExcludingAssessedTax",
+    "SalesRevenueNet",
+    "Revenue",
+)
+
+
+def _annual_form_base(form: str) -> str | None:
+    f = (form or "").upper().strip()
+    if f.startswith("10-K"):
+        return "10-K"
+    if f.startswith("20-F"):
+        return "20-F"
+    if f.startswith("40-F"):
+        return "40-F"
+    return None
+
+
+def latest_annual_filing(submissions: dict | None, *, asof: str | None = None,
+                         max_age_days: int = 460) -> dict | None:
+    """Newest 10-K / 20-F / 40-F in submissions.recent.
+
+    SEC lists filings newest first, so the first annual form wins (SHOP's
+    2026 10-K beats an older 40-F). ``fresh`` is false when that filing is
+    older than ``max_age_days`` (about 15 months).
+    """
+    recent = ((submissions or {}).get("filings") or {}).get("recent") or {}
+    forms = recent.get("form") or []
+    dates = recent.get("filingDate") or []
+    reports = recent.get("reportDate") or []
+    accs = recent.get("accessionNumber") or []
+    hit = None
+    for i, form in enumerate(forms):
+        base = _annual_form_base(str(form))
+        if not base:
+            continue
+        hit = {
+            "form": base,
+            "raw_form": str(form),
+            "filed": dates[i] if i < len(dates) else "",
+            "reportDate": reports[i] if i < len(reports) else "",
+            "accession": accs[i] if i < len(accs) else "",
+        }
+        break
+    if not hit:
+        return None
+    fresh = True
+    filed = str(hit.get("filed") or "")[:10]
+    if filed:
+        try:
+            anchor = datetime.strptime((asof or date.today().isoformat())[:10], "%Y-%m-%d").date()
+            filed_d = datetime.strptime(filed, "%Y-%m-%d").date()
+            fresh = (anchor - filed_d).days <= int(max_age_days)
+        except Exception:
+            fresh = True
+    hit["fresh"] = fresh
+    return hit
+
+
+def facts_are_foreign_non_usd(companyfacts: dict | None) -> bool:
+    """True when companyfacts cannot be read as US-GAAP dollars.
+
+    ifrs-full with no USD revenue, or a revenue tag whose only money unit is
+    EUR/JPY/TWD/etc. A USD unit, even alongside another currency, is not itself
+    the block — a 20-F/40-F on submissions still blocks the domestic store.
+    """
+    facts = (companyfacts or {}).get("facts") or {}
+    us = facts.get("us-gaap") or {}
+    ifrs = facts.get("ifrs-full") or {}
+    saw_usd = False
+    saw_other = False
+    for tag in _REVENUE_UNIT_TAGS:
+        units = ((us.get(tag) or {}).get("units") or {})
+        if units.get("USD"):
+            saw_usd = True
+        for unit, rows in units.items():
+            if unit != "USD" and rows:
+                saw_other = True
+    if ifrs and not saw_usd:
+        return True
+    if saw_other and not saw_usd:
+        return True
+    return False
+
+
+def domestic_store_blocked(companyfacts: dict | None, submissions: dict | None) -> bool:
+    """Companyfacts must not be written for a foreign filer or a non-USD unit."""
+    filing = latest_annual_filing(submissions)
+    if filing and filing.get("form") in ("20-F", "40-F"):
+        return True
+    return facts_are_foreign_non_usd(companyfacts)
 
 
 def _pick_annual(facts: list[dict], fy: int) -> dict | None:
@@ -1402,6 +1504,16 @@ def extract_financials_history(
     if not isinstance(facts, dict):
         raise ValueError(f"SEC companyfacts API returned {type(facts).__name__} for {ticker}")
     entity_name = facts.get("entityName") or ticker.upper()
+    submissions = None
+    try:
+        submissions = fetch_submissions(cik, user_agent=user_agent)
+    except Exception:
+        submissions = None
+    if domestic_store_blocked(facts, submissions):
+        return {
+            "ticker": ticker.upper(), "cik": cik, "entity_name": entity_name,
+            "rows": [], "errors": ["foreign_non_usd"], "foreign_non_usd": True,
+        }
 
     from datetime import datetime as _dt
     cutoff = _dt.utcnow().year - max(1, int(years_back or 10))

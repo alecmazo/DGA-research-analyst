@@ -1,0 +1,21 @@
+{
+  "entityName": "TAIWAN SEMICONDUCTOR MANUFACTURING CO LTD",
+  "cik": "0001046179",
+  "facts": {
+    "ifrs-full": {
+      "Revenue": {
+        "units": {
+          "TWD": [
+            {
+              "start": "2024-01-01",
+              "end": "2024-12-31",
+              "val": 2894308000000,
+              "form": "20-F",
+              "filed": "2025-04-17"
+            }
+          ]
+        }
+      }
+    }
+  }
+}
