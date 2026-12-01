@@ -491,7 +491,9 @@ def get_foreign_financials(ticker: str, profile: dict | None, *,
         merged, twse_notes = _reg.apply_twse(merged, profile)
         errors.extend(n for n in twse_notes if "does not match" in n or n.startswith("twse fetch"))
         merged, esef_notes = _reg.apply_esef(merged, profile)
-        twse_notes = list(twse_notes) + list(esef_notes)
+        _, edinet_notes = _reg.apply_edinet(merged, profile)
+        _, dart_notes = _reg.apply_opendart(merged, profile)
+        twse_notes = list(twse_notes) + list(esef_notes) + list(edinet_notes) + list(dart_notes)
         errors.extend(n for n in esef_notes if "does not match" in n or n.startswith("esef fetch"))
     present = presentation_currency(tk, profile)
     rows = [convert_row(r, profile, present=present, fx=fx) for r in merged]

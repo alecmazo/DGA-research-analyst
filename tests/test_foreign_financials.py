@@ -501,6 +501,24 @@ def test_esef_confirms_annual_revenue_and_ignores_a_segment():
     assert reg.apply_esef([row], {"name": "ASML Holding N.V."}) == ([row], [])
 
 
+def test_edinet_and_opendart_do_not_run_without_a_key(monkeypatch):
+    import foreign_regulators as reg
+    row = [{"period_type": "annual", "end": "2026-03-31", "Revenue": 1}]
+    monkeypatch.setenv("FOREIGN_REGULATOR_ADAPTERS", "1")
+    monkeypatch.delenv("EDINET_API_KEY", raising=False)
+    monkeypatch.delenv("OPENDART_API_KEY", raising=False)
+    kept, notes = reg.apply_edinet(row, {})
+    assert kept[0]["Revenue"] == 1
+    assert notes == ["edinet skipped: EDINET_API_KEY is not set"]
+    kept, notes = reg.apply_opendart(row, {})
+    assert notes == ["opendart skipped: OPENDART_API_KEY is not set"]
+    monkeypatch.setenv("EDINET_API_KEY", "not-a-real-secret")
+    kept, notes = reg.apply_edinet(row, {})
+    assert kept[0]["Revenue"] == 1
+    assert notes == ["edinet key is set; Yahoo rows were not changed"]
+    assert "not-a-real-secret" not in notes[0]
+
+
 def test_issuer_profile_route_requires_auth():
     src = (Path(__file__).resolve().parents[1] / "api/server.py").read_text()
     start = src.index('@app.get("/api/issuer-profile")')

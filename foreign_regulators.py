@@ -275,6 +275,27 @@ def apply_esef(rows: list[dict], profile: dict | None, *,
     return check_esef(rows, payload)
 
 
+def apply_keyed_regulator(rows: list[dict], env_name: str, label: str) -> tuple[list[dict], list[str]]:
+    """EDINET and OpenDART need a key Alec registers. Nothing is hard-coded.
+
+    A present key does not rewrite Yahoo. The financial override stays off
+    until a filing fixture has been checked against that feed.
+    """
+    if not adapters_enabled():
+        return rows, []
+    if not os.environ.get(env_name, "").strip():
+        return rows, [f"{label} skipped: {env_name} is not set"]
+    return rows, [f"{label} key is set; Yahoo rows were not changed"]
+
+
+def apply_edinet(rows: list[dict], profile: dict | None = None) -> tuple[list[dict], list[str]]:
+    return apply_keyed_regulator(rows, "EDINET_API_KEY", "edinet")
+
+
+def apply_opendart(rows: list[dict], profile: dict | None = None) -> tuple[list[dict], list[str]]:
+    return apply_keyed_regulator(rows, "OPENDART_API_KEY", "opendart")
+
+
 def apply_twse(rows: list[dict], profile: dict | None, *,
                income: dict | None = None, balance: dict | None = None,
                fetch=None) -> tuple[list[dict], list[str]]:
