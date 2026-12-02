@@ -8,6 +8,7 @@ import { CompanyDashboard } from './financials/CompanyDashboard'
 import { ValueLineSheet } from './financials/ValueLineSheet'
 import { FinancialsStore } from './financials/FinancialsStore'
 import { HistoryScreen } from './financials/HistoryScreen'
+import { ForeignTab } from './financials/ForeignTab'
 import { LocalDcf } from '@/components/local/LocalDcf'
 import { CompanyBrief } from '@/components/desk/CompanyBrief'
 
@@ -24,6 +25,7 @@ function briefStartsOpen(): boolean {
 export function FinancialsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const urlTk = (searchParams.get('ticker') || '').trim().toUpperCase()
+  const view = searchParams.get('view') === 'foreign' ? 'foreign' : 'desk'
   const [ticker, setTicker] = useState(urlTk)
   const [period, setPeriod] = useState<PeriodType>('annual')
   const [coverage, setCoverage] = useState<CoverageRow[]>([])
@@ -58,7 +60,13 @@ export function FinancialsPage() {
     setTicker(t)
     setReloadKey((k) => k + 1)
     const cur = (searchParams.get('ticker') || '').trim().toUpperCase()
-    if (cur !== t) setSearchParams({ ticker: t }, { replace: true })
+    if (cur !== t) {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev)
+        next.set('ticker', t)
+        return next
+      }, { replace: true })
+    }
   }, [searchParams, setSearchParams])
 
   useEffect(() => {
@@ -98,8 +106,42 @@ export function FinancialsPage() {
         <div>
           <p className={page.kicker}>Research · SEC store</p>
           <h1 className={page.h1}>Financials</h1>
+          <div className={styles.pageTabs} role="tablist" aria-label="Financials view">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === 'desk'}
+              className={view === 'desk' ? styles.segOn : styles.segBtn}
+              onClick={() => {
+                setSearchParams((prev) => {
+                  const next = new URLSearchParams(prev)
+                  next.delete('view')
+                  return next
+                }, { replace: true })
+              }}
+            >
+              Dashboard
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === 'foreign'}
+              className={view === 'foreign' ? styles.segOn : styles.segBtn}
+              onClick={() => {
+                setSearchParams((prev) => {
+                  const next = new URLSearchParams(prev)
+                  next.set('view', 'foreign')
+                  return next
+                }, { replace: true })
+              }}
+            >
+              Foreign
+            </button>
+          </div>
           <p className={page.sub}>
-            Company dashboard, DCF calculator, Value Line sheet, and SEC history.
+            {view === 'foreign'
+              ? '20-F and 40-F filings, plus Yahoo when the SEC feed has no quarter.'
+              : 'Company dashboard, DCF calculator, Value Line sheet, and SEC history.'}
             {coverage.length ? (
               <>
                 {' '}
@@ -117,6 +159,10 @@ export function FinancialsPage() {
 
       <div className={briefOpen ? styles.briefStage : undefined}>
       <div className={styles.briefMain}>
+      {view === 'foreign' ? (
+        <ForeignTab ticker={ticker} onSelect={selectTicker} />
+      ) : (
+        <>
       <CompanyDashboard
         ticker={ticker}
         setTicker={setTicker}
@@ -145,6 +191,8 @@ export function FinancialsPage() {
       />
 
       <HistoryScreen ticker={ticker} onSelectTicker={selectTicker} />
+        </>
+      )}
       </div>
       {briefOpen && (
         <CompanyBrief

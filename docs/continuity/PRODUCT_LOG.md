@@ -378,6 +378,8 @@ Sliw deploys separately (`watchPatterns` on `apps/sliw-agent/**`).
 
 A US 10-K still uses companyfacts. A 20-F, 40-F, or non-USD fact is not written as dollars. Foreign annuals come from the filing; quarters come from Yahoo and are converted into the currency of the typed ticker. The Financials tab badge shows the standard, the FX pair, and the ADS ratio. An unconverted row is left in the reporting currency and kept out of comps.
 
+The Financials page has a Foreign tab (ui847). Pulling a name classifies it first. TSM is a 20-F filer: the year comes from the filing, the quarters from Yahoo, and the tab prints that split. A 10-K name is left on the dashboard.
+
 ---
 
 *Keep this file honest. When you ship a new surface, add a subsection here **and** a CONTINUITY.md row. Last expanded: 2026-12-01 · ui846.*

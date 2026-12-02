@@ -7152,6 +7152,56 @@ def _quarterly_statement_tables(facts: dict, n_quarters: int = 8) -> dict:
     }
 
 
+@app.post("/api/financials/{ticker}/foreign")
+def financials_foreign_pull(ticker: str, request: Request):
+    """Pull one foreign name from the 20-F/40-F or Yahoo and say where it came from.
+
+    A US 10-K is not pulled here. Rows that come back are stored for the dashboard.
+    """
+    claims = _claims_or_401(request)
+    if claims.get("role") not in ("gp", "admin"):
+        raise HTTPException(403, "GP only")
+    tk = (ticker or "").strip().upper()
+    if not tk:
+        raise HTTPException(400, "ticker required")
+    import issuer_profile as _ip
+    import foreign_financials as _ff
+    try:
+        if _PSYCOPG2_OK and os.environ.get("DATABASE_URL"):
+            profile = _ip.cached_issuer_profile(tk, _fund_conn)
+        else:
+            profile = _ip.get_issuer_profile(tk, conn=None)
+    except Exception as exc:
+        return {"ok": False, "ticker": tk, "error": f"Could not classify {tk}: {exc!s:.160}",
+                "where_lines": [], "rows": [], "banners": [], "errors": []}
+    if _ff.route_for(profile) != "foreign":
+        view = _ff.desk_view(tk, profile, {"rows": [], "source_summary": {}, "errors": []})
+        view["ok"] = False
+        view["error"] = view["where_lines"][0] if view.get("where_lines") else (
+            f"{tk} is a US filer. Use the dashboard.")
+        return view
+    try:
+        res = _ff.get_foreign_financials(tk, profile)
+    except Exception as exc:
+        return {"ok": False, "ticker": tk, "entity_name": profile.get("name") or tk,
+                "where_lines": [f"Pull failed: {exc!s:.160}"],
+                "rows": [], "banners": [], "errors": [str(exc)[:160]]}
+    view = _ff.desk_view(tk, profile, res)
+    if view.get("rows"):
+        try:
+            view["stored"] = int(_store_financials_rows(
+                tk, res.get("cik"), res.get("entity_name"), res.get("rows") or [],
+                overwrite=False) or 0)
+        except Exception as exc:
+            view.setdefault("errors", []).append(f"store: {exc!s:.120}")
+            view["stored"] = 0
+    else:
+        view["ok"] = False
+        view["error"] = (view.get("errors") or ["No figures returned"])[0]
+        view["stored"] = 0
+    return view
+
+
 @app.get("/api/financials/{ticker}/statements")
 def financials_statements(ticker: str, request: Request):
     """Annual and quarterly statement lines. SEC companyfacts, cached six hours.

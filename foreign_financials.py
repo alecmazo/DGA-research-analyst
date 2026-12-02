@@ -511,6 +511,7 @@ def get_foreign_financials(ticker: str, profile: dict | None, *,
         "tie_out": [e for e in errors if e.startswith("tie-out")],
         "ratio_unverified": profile.get("adr_ratio_source") == "ratio_unverified",
         "regulators": twse_notes,
+        "yahoo_symbol": (yahoo_frames or {}).get("symbol") or "",
     }
     return {
         "ticker": tk,
@@ -642,6 +643,102 @@ def banners_for(result: dict, profile: dict | None = None) -> list[str]:
     if any(r.get("source") == "llm_pdf" for r in rows):
         out.append("AI-extracted")
     return out
+
+
+def source_label(source: str | None) -> str:
+    return {
+        "sec_edgar_20f": "SEC 20-F",
+        "sec_edgar_40f": "SEC 40-F",
+        "yahoo": "Yahoo",
+        "llm_pdf": "AI-extracted",
+        "sec_edgar_xbrl": "SEC 10-K/10-Q",
+    }.get(source or "", source or "")
+
+
+def where_lines(profile: dict | None, result: dict | None) -> list[str]:
+    """Plain sentences for the Foreign tab: which filing, which feed, which currency."""
+    profile = profile or {}
+    result = result or {}
+    summary = result.get("source_summary") or {}
+    rows = result.get("rows") or []
+    annuals = [r for r in rows if r.get("period_type") == "annual"]
+    head = sorted(annuals, key=lambda r: r.get("end") or "")[-1] if annuals else {}
+    klass = profile.get("issuer_class") or ""
+    form = profile.get("latest_annual_form") or ""
+    if klass == "domestic":
+        return [f"{profile.get('ticker') or 'This name'} files a {form or '10-K'}. Use the dashboard."]
+    lines: list[str] = []
+    if klass in ("fpi_20f", "fpi_40f"):
+        bit = f"Annual: {source_label(summary.get('annual'))} iXBRL"
+        filed = str(head.get("filed") or profile.get("latest_annual_date") or "")[:10]
+        if filed:
+            bit += f", filed {filed}"
+        acc = head.get("accession") or ""
+        if acc:
+            bit += f", accession {acc}"
+        lines.append(bit)
+        yahoo = summary.get("yahoo_symbol") or profile.get("ticker") or ""
+        home = profile.get("home_ticker") or ""
+        quarter = f"Quarters: Yahoo ({yahoo})" if yahoo else "Quarters: Yahoo"
+        if home and home.upper() != str(yahoo).upper():
+            quarter += f", home listing {home}"
+        if not summary.get("interim"):
+            quarter += " — none returned"
+        lines.append(quarter)
+    else:
+        yahoo = summary.get("yahoo_symbol") or profile.get("home_ticker") or profile.get("ticker") or ""
+        lines.append(f"No fresh SEC annual. Figures: Yahoo ({yahoo}), unaudited.")
+    standard = profile.get("accounting_standard") or "accounting standard not set"
+    reported = profile.get("reporting_currency") or ""
+    present = (head.get("currency") or summary.get("present") or "")
+    books = f"Books: {standard}."
+    if reported and present and str(reported).upper() != str(present).upper():
+        fx = head.get("fx_rate")
+        basis = head.get("fx_basis") or "avg"
+        rate = f"{fx:.4g}" if isinstance(fx, (int, float)) else "rate unavailable"
+        books += f" Shown in {present}. Reported in {reported} @ {basis} {rate}."
+    elif present:
+        books += f" Shown in {present}."
+    lines.append(books)
+    ratio = profile.get("adr_ratio")
+    if ratio not in (None, "", 0):
+        lines.append(f"1 ADS = {float(ratio):g} ordinary shares.")
+    elif profile.get("adr_ratio_source") == "ratio_unverified":
+        lines.append("ADS ratio was not verified, so per-share figures are hidden.")
+    return lines
+
+
+def desk_view(ticker: str, profile: dict | None, result: dict | None) -> dict[str, Any]:
+    """Rows and source lines for the Financials Foreign tab."""
+    profile = profile or {}
+    result = result or {}
+    rows = []
+    for row in sorted(result.get("rows") or [], key=lambda r: r.get("end") or "", reverse=True):
+        rows.append({
+            "period_type": row.get("period_type"),
+            "fy": row.get("fy"),
+            "fp": row.get("fp"),
+            "end": row.get("end"),
+            "source": row.get("source"),
+            "source_label": source_label(row.get("source")),
+            "currency": row.get("currency"),
+            "reported_currency": row.get("reported_currency"),
+            "revenue": row.get("Revenue"),
+            "net_income": row.get("NetIncome"),
+            "eps": row.get("DilutedEPS"),
+            "fcf": row.get("FreeCashFlow"),
+            "converted": row.get("converted"),
+        })
+    return {
+        "ok": bool(rows),
+        "ticker": (ticker or "").upper(),
+        "entity_name": result.get("entity_name") or profile.get("name") or (ticker or "").upper(),
+        "issuer_class": profile.get("issuer_class"),
+        "where_lines": where_lines(profile, result),
+        "banners": banners_for(result, profile),
+        "errors": result.get("errors") or [],
+        "rows": rows,
+    }
 
 
 def provenance_line(data: dict) -> str:

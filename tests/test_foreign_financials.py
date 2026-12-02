@@ -519,6 +519,53 @@ def test_edinet_and_opendart_do_not_run_without_a_key(monkeypatch):
     assert "not-a-real-secret" not in notes[0]
 
 
+def test_foreign_tab_says_where_tsm_came_from():
+    import foreign_financials as ff
+    profile = {
+        "ticker": "TSM", "issuer_class": "fpi_20f", "accounting_standard": "IFRS",
+        "reporting_currency": "TWD", "quote_currency": "USD",
+        "home_ticker": "2330.TW", "adr_ratio": 5, "adr_ratio_source": "seed",
+        "name": "TSMC", "latest_annual_form": "20-F",
+    }
+    result = {
+        "entity_name": "TSMC",
+        "rows": [
+            {"period_type": "annual", "fy": 2025, "fp": "FY", "end": "2025-12-31",
+             "source": "sec_edgar_20f", "currency": "USD", "reported_currency": "TWD",
+             "fx_rate": 31.37, "fx_basis": "avg", "filed": "2026-04-16",
+             "accession": "0001628280-26-025362", "Revenue": 121_423_500_000,
+             "NetIncome": 54_000_000_000, "DilutedEPS": 10.4},
+            {"period_type": "quarter", "fp": "Q3", "end": "2026-09-30",
+             "source": "yahoo", "currency": "USD", "Revenue": 47_000_000_000},
+        ],
+        "source_summary": {
+            "annual": "sec_edgar_20f", "interim": "yahoo", "present": "USD",
+            "yahoo_symbol": "TSM",
+        },
+        "errors": [],
+    }
+    view = ff.desk_view("TSM", profile, result)
+    text = " ".join(view["where_lines"])
+    assert "SEC 20-F" in text
+    assert "filed 2026-04-16" in text
+    assert "Yahoo (TSM)" in text
+    assert "2330.TW" in text
+    assert "IFRS" in text
+    assert "Shown in USD" in text
+    assert "1 ADS = 5" in text
+    by_end = {row["end"]: row["source_label"] for row in view["rows"]}
+    assert by_end["2025-12-31"] == "SEC 20-F"
+    assert by_end["2026-09-30"] == "Yahoo"
+    domestic = ff.where_lines(
+        {"ticker": "AAPL", "issuer_class": "domestic", "latest_annual_form": "10-K"},
+        {"rows": [], "source_summary": {}},
+    )
+    assert "10-K" in domestic[0]
+    body = open("api/domains/_financials_body.py", encoding="utf-8").read()
+    assert '@app.post("/api/financials/{ticker}/foreign")' in body
+    assert "def financials_foreign_pull" in body
+
+
 def test_issuer_profile_route_requires_auth():
     src = (Path(__file__).resolve().parents[1] / "api/server.py").read_text()
     start = src.index('@app.get("/api/issuer-profile")')
