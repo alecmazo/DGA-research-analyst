@@ -262,6 +262,20 @@
   width: 72px;
 }
 
+.pctToggle {
+  margin-left: 6px;
+  border: none;
+  background: transparent;
+  color: var(--brand-500, #5bb8d4);
+  font: inherit;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  padding: 0;
+}
+
 .colYtd {
   width: 150px;
 }

@@ -334,6 +334,7 @@ export function LpPlanning() {
   const [rows, setRows] = useState<PlanRow[]>([])
   const [dirty, setDirty] = useState(false)
   const [showHidden, setShowHidden] = useState(false)
+  const [showPctTot, setShowPctTot] = useState(false)
   const [seeded, setSeeded] = useState(false)
   const [unmatched, setUnmatched] = useState<string[]>([])
   const [pdfBusy, setPdfBusy] = useState(false)
@@ -929,7 +930,7 @@ export function LpPlanning() {
                   <col />
                   <col />
                   <col />
-                  <col />
+                  {showPctTot ? <col /> : null}
                   <col className={styles.colYield} />
                   <col />
                   <col />
@@ -941,8 +942,32 @@ export function LpPlanning() {
                   <tr>
                     <th>Line</th>
                     <th>Inv</th>
-                    <th>Amount</th>
-                    <th>% Tot</th>
+                    <th>
+                      Amount
+                      {!showPctTot && (
+                        <button
+                          type="button"
+                          className={styles.pctToggle}
+                          onClick={() => setShowPctTot(true)}
+                          title="Show % of total"
+                        >
+                          % Tot
+                        </button>
+                      )}
+                    </th>
+                    {showPctTot && (
+                      <th>
+                        <button
+                          type="button"
+                          className={styles.pctToggle}
+                          onClick={() => setShowPctTot(false)}
+                          title="Hide % of total"
+                          aria-expanded
+                        >
+                          % Tot
+                        </button>
+                      </th>
+                    )}
                     <th className={styles.colYield}>Yield %</th>
                     <th>P&amp;L est</th>
                     <th>P&amp;L actual</th>
@@ -971,6 +996,7 @@ export function LpPlanning() {
                         rows={list}
                         subtotal={sub}
                         pctTot={pctTot}
+                        showPctTot={showPctTot}
                         onAdd={() => addRow(sec.key)}
                         onPatch={patch}
                         onRemove={removeRow}
@@ -981,7 +1007,7 @@ export function LpPlanning() {
                     <td>Total assets</td>
                     <td />
                     <td style={{ textAlign: 'right' }}>{fmtUsd(totals.total_assets)}</td>
-                    <td className={styles.cellMuted}>100%</td>
+                    {showPctTot && <td className={styles.cellMuted}>100%</td>}
                     <td />
                     <td className={styles.numAlign}>
                       {fmtUsd(totals.pnl_estimate)}
@@ -999,7 +1025,7 @@ export function LpPlanning() {
                     <td style={{ textAlign: 'right' }}>
                       {fmtUsd(totals.total_liabilities)}
                     </td>
-                    <td />
+                    {showPctTot && <td />}
                     <td />
                     <td />
                     <td />
@@ -1011,7 +1037,7 @@ export function LpPlanning() {
                     <td>Equity / net worth</td>
                     <td />
                     <td style={{ textAlign: 'right' }}>{fmtUsd(totals.net_worth)}</td>
-                    <td colSpan={7} className={styles.cellMuted} style={{ textAlign: 'left' }}>
+                    <td colSpan={showPctTot ? 7 : 6} className={styles.cellMuted} style={{ textAlign: 'left' }}>
                       Investable {fmtUsd(totals.investable)} · other income{' '}
                       {fmtUsd(totals.other_income)} · expenses{' '}
                       {fmtUsd(totals.annual_expenses)}
@@ -1272,6 +1298,7 @@ function SectionBlock(props: {
   rows: PlanRow[]
   subtotal: number
   pctTot: (r: PlanRow) => number | null
+  showPctTot: boolean
   onAdd: () => void
   onPatch: (id: string, p: Partial<PlanRow>) => void
   onRemove: (r: PlanRow) => void
@@ -1279,7 +1306,7 @@ function SectionBlock(props: {
   return (
     <>
       <tr className={`${styles.secRow} ${props.sec.cls}`}>
-        <td colSpan={10}>
+        <td colSpan={props.showPctTot ? 10 : 9}>
           {props.sec.label}
           <span style={{ fontWeight: 600, marginLeft: 10, textTransform: 'none' }}>
             {fmtUsd(props.subtotal)}
@@ -1353,11 +1380,13 @@ function SectionBlock(props: {
                 </span>
               )}
             </td>
-            <td className={`${styles.cellMuted} ${styles.numAlign}`}>
-              {props.pctTot(r) == null ? '' : fmtPct(props.pctTot(r), 1).replace('+', '')}
-            </td>
+            {props.showPctTot && (
+              <td className={`${styles.cellMuted} ${styles.numAlign}`}>
+                {props.pctTot(r) == null ? '' : fmtPct(props.pctTot(r), 1).replace('+', '')}
+              </td>
+            )}
             <td className={styles.colYield}>
-              {r.section === 'income' || r.section === 'long_term' ? (
+              {r.section === 'income' || r.section === 'long_term' || r.section === 'liability' ? (
                 <span className={styles.cellMuted}>
                   {r.section === 'income' ? 'n/a' : ''}
                 </span>

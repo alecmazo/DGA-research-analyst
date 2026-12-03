@@ -424,6 +424,7 @@ same repo is worked on the Mac mini at home, a laptop, and Railway deploys.
 | **Phone watchlist add** | **`ui845-20261124-mobile-watchlist`** | The Watchlist tab takes a ticker and writes the same list as the desk. Hold a row to remove it. Phone build 38. |
 | **Foreign financials** | **`ui846-20261201-fin-foreign`** | A 20-F or 40-F is not stored as dollars. The Financials tab shows the accounting standard, the FX conversion, and the ADS ratio. |
 | **Foreign tab** | **`ui847-20261202-foreign-tab`** | Financials has a Foreign tab. Pulling TSM reads the 20-F for the year and Yahoo for the quarters, and the page says which source it used. |
+| **Planning % Tot** | **`ui848-20261203-plan-pct`** | On Book → Planning the % of total column starts hidden. A liability line has no yield box. |
 | **Railway Pro** | (hosting, no build bump) | Workspace is Pro as of 2026-10-22, upgraded from Hobby. Single-process start and malloc trim stay. |
 | **Mobile Markets news** | phone OTA `mobile-ui32-markets-news-20261015` (no WEB_BUILD_VERSION bump) | Earnings and Market Wire moved from Research to Markets. Daily Brief removed from Markets. Market Pulse is GET /api/market/pulse (Yahoo/Google RSS, no LLM), ranked by |day %|. Desktop unchanged. |
 | **Mobile podcasts** | phone OTA `mobile-ui33-podcast-shows-20261026` (no WEB_BUILD_VERSION bump) | The phone player has DGA HiTech and Systems Over Goals Daily. Each episode plays its own file. Daily rows show the episode title. |
@@ -634,4 +635,4 @@ On This Mac, the card under Compare builds a ten-name book from saved local note
 - UI: Saved Reports `vN` / Δ pills; report modal delta banner + thesis timeline; Financials Value Rank spark from `ticker_metric_snapshots`.
 - APIs: `GET /api/report/{ticker}/history`, `GET /api/report/{ticker}/version/{id}`.
 
-*Last updated: 2026-12-02 · Agent: Cursor · Built: `ui847-20261202-foreign-tab` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui848-YYYYMMDD-slug`*
+*Last updated: 2026-12-03 · Agent: Cursor · Built: `ui848-20261203-plan-pct` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui849-YYYYMMDD-slug`*

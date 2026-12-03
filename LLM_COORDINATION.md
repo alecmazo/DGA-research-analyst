@@ -79,7 +79,7 @@ If two agents need the same file:
 | **Grok** | — | free | 2026-07-13 | Shipped Option 4 volume LLM harness + Desk feeds. Paths released. |
 | **Fable** | — | free | — | Safe to take next assigned work; pull `main` first. |
 | **Claude/Opus** | — | free | — | Historical builder of much of GP/LP/app; treat large existing surfaces as shared heritage. |
-| **Cursor** | — | free | 2026-12-02 | Foreign tab on Financials. Claims released. |
+| **Cursor** | — | free | 2026-12-03 | Planning sheet ticket. Claims released. |
 
 ---
 
@@ -121,6 +121,7 @@ Human greenlit high-ROI package: **GP → mobile research → LP**, light termin
 | 2026-10-21 | Cursor → all | **ui751-20261021-flows.** Load flow and repo flow left the desk for Settings → Flows, with the production path and the fix order. Claims released. |
 | 2026-12-01 | Cursor → all | **ui846-20261201-fin-foreign.** A 20-F or 40-F is no longer stored as dollars. Foreign annuals come from the filing, quarters from Yahoo, and the Financials tab shows the currency and the ADS ratio. Committed on `main`, not pushed. Claims released. |
 | 2026-12-02 | Cursor → all | **ui847-20261202-foreign-tab.** Financials has a Foreign tab. A pull of TSM uses the 20-F for the year and Yahoo for the quarters, and the page says so. Claims released. |
+| 2026-12-03 | Cursor → all | **ui848-20261203-plan-pct.** Book → Planning hides % of total until it is opened. A liability line has no yield box. Ticket SUP_20261203_d0f4d501. Claims released. |
 
 ---
 

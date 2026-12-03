@@ -380,6 +380,8 @@ A US 10-K still uses companyfacts. A 20-F, 40-F, or non-USD fact is not written 
 
 The Financials page has a Foreign tab (ui847). Pulling a name classifies it first. TSM is a 20-F filer: the year comes from the filing, the quarters from Yahoo, and the tab prints that split. A 10-K name is left on the dashboard.
 
+Book → Planning (ui848) starts with the % of total column hidden. Amount’s “% Tot” control opens it. A liability line does not take a yield, because that debt is what the client owes.
+
 ---
 
 *Keep this file honest. When you ship a new surface, add a subsection here **and** a CONTINUITY.md row. Last expanded: 2026-12-01 · ui846.*

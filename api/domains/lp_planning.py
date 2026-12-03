@@ -1602,7 +1602,7 @@ def _planning_pdf_html(pack: dict) -> str:
             pct_s = f"{pct:.1f}%" if _f(pct) is not None else ""
             yld_s = (
                 f"{yld:g}%"
-                if yld is not None and r.get("section") not in ("income", "long_term")
+                if yld is not None and r.get("section") not in ("income", "long_term", "liability")
                 else ""
             )
             est_s = _usd_txt(est) if est is not None else ""
