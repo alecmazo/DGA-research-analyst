@@ -667,6 +667,7 @@ export function ManagedDetail({ fundId, detail, onBack, books, onSelectBook }: P
           <Panel
             title="All-Time Performance"
             collapsible
+            defaultOpen={false}
             badge={
               allTime
                 ? `${atActiveMonths} mo${atCagr != null ? ` · ${atCagr >= 0 ? '+' : ''}${atCagr.toFixed(1)}% CAGR` : ''}`

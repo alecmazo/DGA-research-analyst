@@ -382,6 +382,8 @@ The Financials page has a Foreign tab (ui847). Pulling a name classifies it firs
 
 Book → Planning (ui848) starts with the % of total column hidden. Amount’s “% Tot” control opens it. A liability line does not take a yield, because that debt is what the client owes.
 
+A managed account (ui849) opens with All-Time Performance collapsed. The header keeps the month count and CAGR. The chart opens from that header.
+
 ---
 
 *Keep this file honest. When you ship a new surface, add a subsection here **and** a CONTINUITY.md row. Last expanded: 2026-12-01 · ui846.*
