@@ -384,6 +384,8 @@ Book → Planning (ui848) starts with the % of total column hidden. Amount’s �
 
 A managed account (ui849) opens with All-Time Performance collapsed. The header keeps the month count and CAGR. The chart opens from that header.
 
+Monthly Performance YTD (ui850) ends with a Delta column. Each row is the portfolio return minus the benchmark for that period. The header stays Delta when the benchmark is not SPY.
+
 ---
 
 *Keep this file honest. When you ship a new surface, add a subsection here **and** a CONTINUITY.md row. Last expanded: 2026-12-01 · ui846.*

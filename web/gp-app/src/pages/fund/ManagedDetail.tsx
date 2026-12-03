@@ -622,6 +622,9 @@ export function ManagedDetail({ fundId, detail, onBack, books, onSelectBook }: P
                       <th className="tabular" title={`${bench} return from January through this period`}>
                         {bench} YTD
                       </th>
+                      <th className="tabular" title={`Portfolio return minus ${bench} this period`}>
+                        Delta
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -638,6 +641,10 @@ export function ManagedDetail({ fundId, detail, onBack, books, onSelectBook }: P
                             : prev != null
                               ? curr - prev
                               : curr
+                      const delta =
+                        m.skip || m.return_pct == null || bRet == null
+                          ? null
+                          : Number(m.return_pct) - bRet
                       return (
                         <tr key={i}>
                           <td>{m.label || m.month || '—'}</td>
@@ -653,6 +660,9 @@ export function ManagedDetail({ fundId, detail, onBack, books, onSelectBook }: P
                           </td>
                           <td className={`tabular ${pctClass(m.spy_ytd_pct)}`}>
                             {fmtPct(m.spy_ytd_pct)}
+                          </td>
+                          <td className={`tabular ${pctClass(delta)}`}>
+                            {m.skip ? 'N/A' : fmtPct(delta)}
                           </td>
                         </tr>
                       )
