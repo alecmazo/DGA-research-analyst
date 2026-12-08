@@ -21,6 +21,12 @@ export type DashSeriesPoint = {
   label?: string
   period_end?: string | null
   forecast?: boolean
+  /** Management full-year outlook, on the next forecast year only. */
+  mgmt_revenue?: number | null
+  mgmt_revenue_low?: number | null
+  mgmt_revenue_high?: number | null
+  /** revenue, or operating_income when the release does not guide sales. */
+  mgmt_metric?: string | null
   revenue?: number | null
   net_income?: number | null
   ebitda?: number | null
@@ -148,6 +154,7 @@ export type Dashboard = {
   }
   series?: DashSeriesPoint[]
   forecasts_pending?: boolean
+  guidance_pending?: boolean
   next_earnings_date?: string | null
   price?: number | null
   price_change?: number | null

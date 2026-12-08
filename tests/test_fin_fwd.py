@@ -115,6 +115,9 @@ def test_dashboard_appends_forecast_points():
     assert "yahoo_fwd_annuals" in body
     assert '"forecast": True' in body
     assert '"next_earnings_date": next_earnings_date' in body
+    assert "guidance_pending" in body
+    assert "sec_mgmt_revenue_guidance" in body
+    assert "_apply_mgmt_revenue_tick" in body
     dash = body[body.find("def financials_dashboard"): body.find("def financials_dashboard") + 400]
     assert "no LLM" in dash.lower() or "No LLM" in dash
 
@@ -131,6 +134,14 @@ def test_fundcharts_hollow_forecast_bars():
     assert "function yearLines" in src
     assert "showYear" in src
     assert "fontSize={21}" in src
+    assert "name: 'Gross Margin'" in src
+    assert "name: 'Gross Margin %'" not in src
+    assert "name: 'ROIC'" in src
+    assert "name: 'ROIC %'" not in src
+    assert "name: 'WACC (est.)'" in src
+    assert "Management:" in src
+    assert "mgmt_revenue" in src
+    assert 'stroke="#111"' in src
     css = (ROOT / "web/gp-app/src/pages/FinancialsPage.module.css").read_text(
         encoding="utf-8",
     )
@@ -153,3 +164,7 @@ def test_fundcharts_hollow_forecast_bars():
     assert 'mark="YTD"' in chart
     assert "r !== 'YTD'" in chart
     assert "price_change_pct" in dash
+    assert "guidance_pending" in dash
+    entity = dash.split("entityLine")[1].split("sectorLine")[0]
+    assert "dayMove" not in entity
+    assert "dayMovePrice" in dash

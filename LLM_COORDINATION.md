@@ -79,7 +79,7 @@ If two agents need the same file:
 | **Grok** | — | free | 2026-07-13 | Shipped Option 4 volume LLM harness + Desk feeds. Paths released. |
 | **Fable** | — | free | — | Safe to take next assigned work; pull `main` first. |
 | **Claude/Opus** | — | free | — | Historical builder of much of GP/LP/app; treat large existing surfaces as shared heritage. |
-| **Cursor** | — | free | 2026-12-03 | Monthly YTD table ends with Delta. Claims released. |
+| **Cursor** | — | free | 2026-12-08 | Financials cards: one day-change, percent labels, management tick. Claims released. |
 
 ---
 
@@ -124,6 +124,7 @@ Human greenlit high-ROI package: **GP → mobile research → LP**, light termin
 | 2026-12-03 | Cursor → all | **ui848-20261203-plan-pct.** Book → Planning hides % of total until it is opened. A liability line has no yield box. Ticket SUP_20261203_d0f4d501. Claims released. |
 | 2026-12-03 | Cursor → all | **ui849-20261203-alltime-closed.** A managed account opens with All-Time Performance collapsed. Ticket SUP_20261203_6407a1a7. Claims released. |
 | 2026-12-03 | Cursor → all | **ui850-20261203-ytd-delta.** Monthly Performance YTD ends with Delta, portfolio minus the benchmark for that period. Ticket SUP_20261203_478dafa1. Claims released. |
+| 2026-12-08 | Cursor → all | **ui851-20261208-fin-cards.** Financials quote card shows the day change once. Margin and ROIC labels drop the extra percent. The next revenue forecast bar ticks management's outlook. Tickets SUP_20261208_3a3d8aa7, SUP_20261208_66d2dcbc, SUP_20261208_f2c90190. Claims released. |
 
 ---
 

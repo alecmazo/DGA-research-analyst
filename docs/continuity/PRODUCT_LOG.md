@@ -386,6 +386,8 @@ A managed account (ui849) opens with All-Time Performance collapsed. The header 
 
 Monthly Performance YTD (ui850) ends with a Delta column. Each row is the portfolio return minus the benchmark for that period. The header stays Delta when the benchmark is not SPY.
 
+Financials (ui851) shows the day's price change once, next to the price. Gross margin, operating margin, net margin, ROIC, and WACC labels no longer repeat the percent sign that is already on the number. The next forecast year has a black tick at management's full-year outlook from the latest earnings release. A sales outlook ticks the revenue bar. When the release guides operating income instead, the tick sits on the EBITDA bar and the hover says operating income. Hovering that year shows the figure, or the range when the release gave one.
+
 ---
 
 *Keep this file honest. When you ship a new surface, add a subsection here **and** a CONTINUITY.md row. Last expanded: 2026-12-01 · ui846.*

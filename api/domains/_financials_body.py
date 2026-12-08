@@ -5550,8 +5550,63 @@ def _append_fwd_points(series: list, fwd: dict | None) -> str | None:
 _FIN_FWD_INFLIGHT: set = set()
 
 
+def _apply_mgmt_revenue_tick(series: list, guide: dict | None) -> None:
+    """Mark the next forecast year with management's outlook.
+
+    Revenue guidance ticks the revenue bar. Operating-income guidance (the
+    figure CRS actually gives) ticks against last year's EBITDA, else net
+    income, so a profit outlook is not drawn as if it were sales. The tick
+    is only the first hollow year. A figure far from that anchor is left off.
+    """
+    if not isinstance(guide, dict) or guide.get("revenue") is None:
+        return
+    try:
+        rev = float(guide["revenue"])
+    except (TypeError, ValueError):
+        return
+    if rev <= 0:
+        return
+    metric = guide.get("metric") or "revenue"
+    if metric not in ("revenue", "operating_income"):
+        metric = "revenue"
+    anchor = None
+    anchor_key = "revenue" if metric == "revenue" else "ebitda"
+    first_fwd = None
+    for p in series:
+        if not isinstance(p, dict):
+            continue
+        if p.get("forecast"):
+            if first_fwd is None:
+                first_fwd = p
+            continue
+        raw = p.get(anchor_key)
+        if raw is None and metric == "operating_income":
+            raw = p.get("net_income")
+        if raw is None:
+            continue
+        try:
+            anchor = float(raw)
+        except (TypeError, ValueError):
+            continue
+    if first_fwd is None:
+        return
+    if anchor and anchor > 0:
+        ratio = rev / anchor
+        if ratio < 0.35 or ratio > 2.5:
+            return
+    first_fwd["mgmt_revenue"] = rev
+    first_fwd["mgmt_metric"] = metric
+    for src, dst in (("low", "mgmt_revenue_low"), ("high", "mgmt_revenue_high")):
+        if guide.get(src) is None:
+            continue
+        try:
+            first_fwd[dst] = float(guide[src])
+        except (TypeError, ValueError):
+            continue
+
+
 def _schedule_dash_forecast(tk: str, pt: str, args: dict) -> None:
-    """Yahoo annual estimates off the request. Patch the dashboard cache when done."""
+    """Yahoo annual estimates and management guidance off the request."""
     key = (tk, pt)
     if key in _FIN_FWD_INFLIGHT:
         return
@@ -5560,14 +5615,6 @@ def _schedule_dash_forecast(tk: str, pt: str, args: dict) -> None:
     def _run():
         try:
             import market_data as _md
-            fwd = _md.yahoo_fwd_annuals(
-                args.get("symbol") or tk,
-                last_fy=args.get("last_fy"),
-                last_rev=args.get("last_rev"),
-                last_ni=args.get("last_ni"),
-                last_ebitda=args.get("last_ebitda"),
-                shares=args.get("shares"),
-            ) or {}
             hit = _FIN_DASH_CACHE.get(key)
             if not hit or not isinstance(hit[1], dict):
                 return
@@ -5576,11 +5623,34 @@ def _schedule_dash_forecast(tk: str, pt: str, args: dict) -> None:
                 return
             series = [dict(p) for p in (body.get("series") or [])]
             if not any(p.get("forecast") for p in series):
+                fwd = _md.yahoo_fwd_annuals(
+                    args.get("symbol") or tk,
+                    last_fy=args.get("last_fy"),
+                    last_rev=args.get("last_rev"),
+                    last_ni=args.get("last_ni"),
+                    last_ebitda=args.get("last_ebitda"),
+                    shares=args.get("shares"),
+                ) or {}
                 ned = _append_fwd_points(series, fwd)
                 body["series"] = series
                 if ned:
                     body["next_earnings_date"] = ned
             body["forecasts_pending"] = False
+            _FIN_DASH_CACHE[key] = (hit[0], body)
+            guide: dict = {}
+            try:
+                guide = _md.sec_mgmt_revenue_guidance(args.get("symbol") or tk) or {}
+            except Exception as _ge:
+                print(f"[fin-dash] mgmt guidance {tk}: {_ge!s:.120}", flush=True)
+            hit = _FIN_DASH_CACHE.get(key)
+            if not hit or not isinstance(hit[1], dict):
+                return
+            body = dict(hit[1])
+            series = [dict(p) for p in (body.get("series") or [])]
+            _apply_mgmt_revenue_tick(series, guide)
+            body["series"] = series
+            body["forecasts_pending"] = False
+            body["guidance_pending"] = False
             _FIN_DASH_CACHE[key] = (hit[0], body)
         except Exception as _fe:
             print(f"[fin-dash] fwd annuals {tk}: {_fe!s:.120}", flush=True)
@@ -5588,6 +5658,7 @@ def _schedule_dash_forecast(tk: str, pt: str, args: dict) -> None:
             if hit and isinstance(hit[1], dict):
                 body = dict(hit[1])
                 body["forecasts_pending"] = False
+                body["guidance_pending"] = False
                 _FIN_DASH_CACHE[key] = (hit[0], body)
         finally:
             _FIN_FWD_INFLIGHT.discard(key)
@@ -5730,6 +5801,7 @@ def financials_dashboard(ticker: str, request: Request, period_type: str = "annu
 
     next_earnings_date = None
     forecasts_pending = False
+    guidance_pending = False
     fwd_args = None
     if pt == "annual" and series:
         try:
@@ -5760,9 +5832,15 @@ def financials_dashboard(ticker: str, request: Request, period_type: str = "annu
                 forecasts_pending = True
             else:
                 next_earnings_date = _append_fwd_points(series, fwd)
+            cached_g = _md.mgmt_revenue_guidance_cached(tk)
+            if cached_g is None:
+                guidance_pending = True
+            else:
+                _apply_mgmt_revenue_tick(series, cached_g)
         except Exception as _fe:
             print(f"[fin-dash] fwd annuals {tk}: {_fe!s:.120}", flush=True)
             forecasts_pending = False
+            guidance_pending = False
 
     # ── DGA Score (0-100) from ANNUAL history ──────────────────────────
     def _col(rs, k):
@@ -5996,6 +6074,7 @@ def financials_dashboard(ticker: str, request: Request, period_type: str = "annu
             "industry": meta.get("industry") or peers.get("industry"),
             "period_type": pt, "series": series,
             "forecasts_pending": forecasts_pending,
+            "guidance_pending": guidance_pending,
             "next_earnings_date": next_earnings_date,
             "business_summary": _company_business_summary(
                 tk, (rows[-1].get("entity_name") if rows else None) or meta.get("name") or ""),
@@ -6047,7 +6126,7 @@ def financials_dashboard(ticker: str, request: Request, period_type: str = "annu
         _FIN_DASH_CACHE[dash_ck] = (time.time(), payload)
     except Exception:
         pass
-    if forecasts_pending and fwd_args:
+    if (forecasts_pending or guidance_pending) and fwd_args:
         try:
             _schedule_dash_forecast(tk, pt, fwd_args)
         except Exception:

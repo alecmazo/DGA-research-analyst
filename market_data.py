@@ -2518,6 +2518,152 @@ def _extract_revenue_consensus_from_text(text: str) -> dict:
     return {"revenue_estimate": val, "snippet": snip}
 
 
+def _extract_fy_revenue_guidance(text: str) -> dict:
+    """Full-year company outlook from an earnings release.
+
+    Revenue when the release guides sales. Operating income when that is the
+    figure management actually gives (CRS guides operating income, not sales).
+    A range becomes its midpoint. Not the quarter just printed, not a Street
+    estimate, and not a medium-term target year.
+    Returns {revenue, low, high, metric, snippet} or {}.
+    """
+    import re as _re
+    t = _plain_earnings_text(text)
+    if not t:
+        return {}
+    year_cue = _re.compile(
+        r"(?:full[-\s]year|fiscal\s+year|fiscal\s+20\d\d|fy\s*20\d\d|"
+        r"for\s+the\s+year|year\s+ending)",
+        _re.I,
+    )
+    outlook = _re.compile(
+        r"\b(?:guidance|outlook|guides|expects?|expected|anticipate|anticipating|"
+        r"project(?:s|ed|ing|ion)?)\b",
+        _re.I,
+    )
+    revenue_w = _re.compile(
+        r"\b(?:net\s+sales|total\s+(?:net\s+)?sales|total\s+revenues?|"
+        r"net\s+revenues?|revenues?|sales)\b",
+        _re.I,
+    )
+    oi_w = _re.compile(r"\boperating\s+income\b", _re.I)
+    quarter_w = _re.compile(
+        r"\b(?:first|second|third|fourth|1st|2nd|3rd|4th)\s+quarter\b|\bq[1-4]\b",
+        _re.I,
+    )
+    money = (
+        r"\$\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s*(billion|million|bn|mm|b|m)?"
+    )
+    range_re = _re.compile(
+        money + r"\s*(?:to|and|–|—|-)\s*\$?\s*"
+        r"([0-9][0-9,]*(?:\.[0-9]+)?)\s*(billion|million|bn|mm|b|m)?",
+        _re.I,
+    )
+    single_re = _re.compile(money, _re.I)
+    segment = _re.compile(
+        r"\b(?:segment|cloud|services revenue|service revenue|hardware|"
+        r"software revenue|i\.?a\.?a\.?s|saas)\b",
+        _re.I,
+    )
+
+    def _pair(num: str, unit: str | None, other: str | None) -> float | None:
+        u = unit or other
+        if not u:
+            return None
+        return _parse_money_phrase_to_float(num, u)
+
+    def _skip_context(window: str, start: int) -> bool:
+        before = window[max(0, start - 42): start].lower()
+        if _re.search(r"\b(?:consensus|analysts?|street|wall street)\b", before):
+            return True
+        if _re.search(r"\b(?:per\s+share|earnings\s+per|\beps\b)\b", before):
+            return True
+        if _re.search(r"\b(?:was|were|year[-\s]ago|prior\s+year)\b", before):
+            return True
+        return False
+
+    best: tuple[int, dict] | None = None
+    for sentence in _re.split(r"(?<=[.!?])\s+", t):
+        if not year_cue.search(sentence) or not outlook.search(sentence):
+            continue
+        has_rev = bool(revenue_w.search(sentence))
+        has_oi = bool(oi_w.search(sentence))
+        if not has_rev and not has_oi:
+            continue
+        # A quarter outlook can name the fiscal year. Keep it only when the
+        # same sentence also states the full-year figure.
+        if quarter_w.search(sentence) and not _re.search(r"full[-\s]year", sentence, _re.I):
+            continue
+        if _re.search(r"\b(?:analysts?|consensus|wall street)\b", sentence, _re.I) \
+                and not _re.search(r"\b(?:guidance|outlook)\b", sentence, _re.I):
+            continue
+        cue = year_cue.search(sentence)
+        if not cue:
+            continue
+        window = sentence[cue.start(): cue.start() + 240]
+        metric = "revenue" if has_rev and not has_oi else (
+            "operating_income" if has_oi and not has_rev else
+            ("revenue" if _re.search(r"\b(?:revenue|sales)\b", window, _re.I) else "operating_income")
+        )
+        found: dict | None = None
+        for m in range_re.finditer(window):
+            if _skip_context(window, m.start()):
+                continue
+            u1, u2 = m.group(2), m.group(4)
+            lo = _pair(m.group(1), u1, u2)
+            hi = _pair(m.group(3), u2, u1)
+            if lo is None or hi is None:
+                continue
+            if hi < lo:
+                lo, hi = hi, lo
+            if lo < 1_000_000 or hi / lo > 1.6:
+                continue
+            found = {
+                "revenue": (lo + hi) / 2.0,
+                "low": lo,
+                "high": hi,
+                "metric": metric,
+                "snippet": window[:220],
+            }
+            break
+        if found is None:
+            for m in single_re.finditer(window):
+                if _skip_context(window, m.start()):
+                    continue
+                if not m.group(2):
+                    continue
+                val = _parse_money_phrase_to_float(m.group(1), m.group(2))
+                if val is None or val < 1_000_000:
+                    continue
+                found = {
+                    "revenue": float(val),
+                    "low": float(val),
+                    "high": float(val),
+                    "metric": metric,
+                    "snippet": window[:220],
+                }
+                break
+        if not found:
+            continue
+        sc = 0
+        low_s = sentence.lower()
+        if "guidance" in low_s or "outlook" in low_s:
+            sc += 6
+        if metric == "revenue":
+            sc += 4
+        if "net sales" in low_s or "total revenue" in low_s:
+            sc += 2
+        if found["high"] != found["low"]:
+            sc += 3
+        if segment.search(sentence):
+            sc -= 8
+        if _re.search(r"\b(?:medium-term|long-term|target)\b", sentence, _re.I):
+            sc -= 8
+        if best is None or sc > best[0]:
+            best = (sc, found)
+    return best[1] if best else {}
+
+
 def revenue_estimate_from_beat_phrase(text: str, actual) -> float | None:
     """'revenue beat estimates by $230 million' plus the print → street estimate.
 
@@ -2948,7 +3094,7 @@ def sec_8k_earnings_release_actuals(
     sym = (symbol or "").strip().upper()
     if not sym:
         return {}
-    cache_key = ("sec8k_rev", sym, (report_date or "")[:10])
+    cache_key = ("sec8k_rev", sym, (report_date or "")[:10], int(max_age_days))
     hit = _EARNINGS_DETAIL_CACHE.get(cache_key)
     if hit and _time.time() - hit[0] < 1800:
         return hit[1]
@@ -3139,6 +3285,13 @@ def sec_8k_earnings_release_actuals(
                 parsed = _extract_revenue_from_earnings_text(pr.text)
                 parsed_eps = _extract_eps_from_earnings_text(pr.text)
                 cons = _extract_revenue_consensus_from_text(pr.text)
+                guide = _extract_fy_revenue_guidance(pr.text)
+                if guide.get("revenue") is not None and out.get("mgmt_revenue") is None:
+                    out["mgmt_revenue"] = guide["revenue"]
+                    out["mgmt_revenue_low"] = guide.get("low")
+                    out["mgmt_revenue_high"] = guide.get("high")
+                    out["mgmt_metric"] = guide.get("metric") or "revenue"
+                    out["mgmt_snippet"] = guide.get("snippet")
                 if cons.get("revenue_estimate") is not None and out.get("revenue_estimate") is None:
                     actual_now = out.get("revenue_actual") or parsed.get("revenue_actual")
                     if _revenue_plausible_vs_estimate(actual_now, cons["revenue_estimate"]):
@@ -3174,6 +3327,58 @@ def sec_8k_earnings_release_actuals(
         return out
     finally:
         _SEC8K_FETCH_LOCK.release()
+
+
+_MGMT_GUIDE_CACHE: dict[str, tuple[float, dict]] = {}
+_MGMT_GUIDE_TTL_S = 6 * 3600
+_MGMT_GUIDE_NEG_TTL_S = 30 * 60
+
+
+def mgmt_revenue_guidance_cached(symbol: str) -> dict | None:
+    """In-process full-year guidance. None when this process has not looked yet."""
+    import time as _time
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return {}
+    hit = _MGMT_GUIDE_CACHE.get(sym)
+    if not hit:
+        return None
+    ts, val = hit
+    ttl = _MGMT_GUIDE_TTL_S if val.get("revenue") else _MGMT_GUIDE_NEG_TTL_S
+    if _time.time() - ts > ttl:
+        return None
+    return val
+
+
+def sec_mgmt_revenue_guidance(symbol: str) -> dict:
+    """Latest earnings-release full-year revenue outlook. Free SEC only.
+
+    Empty when the release states no company revenue outlook. A skipped
+    fetch (SEC concurrency cap) is not cached, so the next dashboard poll
+    can try again.
+    """
+    import time as _time
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return {}
+    cached = mgmt_revenue_guidance_cached(sym)
+    if cached is not None:
+        return cached
+    raw = sec_8k_earnings_release_actuals(sym, max_age_days=220) or {}
+    completed = ("sec8k_rev", sym, "", 220) in _EARNINGS_DETAIL_CACHE
+    out: dict = {}
+    if raw.get("mgmt_revenue") is not None:
+        out = {
+            "revenue": raw.get("mgmt_revenue"),
+            "low": raw.get("mgmt_revenue_low"),
+            "high": raw.get("mgmt_revenue_high"),
+            "metric": raw.get("mgmt_metric") or "revenue",
+            "snippet": raw.get("mgmt_snippet"),
+            "filed": raw.get("filed"),
+        }
+    if out or completed:
+        _MGMT_GUIDE_CACHE[sym] = (_time.time(), out)
+    return out
 
 
 def yfinance_earnings_calendar_context(symbol: str) -> dict:

@@ -23,6 +23,9 @@ type SeriesCfg = {
   type?: 'bar' | 'line'
   /** Per-point outline bars (GuruFocus forecast years). */
   hollow?: boolean[] | boolean
+  /** Management outlook, drawn as a black tick on that year's bar. */
+  ticks?: Array<number | null>
+  tickLabels?: Array<string | null>
 }
 
 type ChartCfg = {
@@ -56,9 +59,15 @@ function rangeOf(
 ) {
   let lo = 0
   let hi = 0
-  for (const s of series) {
+    for (const s of series) {
     if ((s.axis || 'L') !== axis) continue
     for (const v of s.values) {
+      if (v != null && Number.isFinite(v)) {
+        lo = Math.min(lo, v)
+        hi = Math.max(hi, v)
+      }
+    }
+    for (const v of s.ticks || []) {
       if (v != null && Number.isFinite(v)) {
         lo = Math.min(lo, v)
         hi = Math.max(hi, v)
@@ -88,6 +97,8 @@ function yearLines(cfg: ChartCfg, i: number): string[] {
     if (hollow) name = `${name} Forecast`
     else if (v < 0 && s.nameNeg) name = s.nameNeg
     lines.push(`${name}: ${axis === 'R' ? fmtR(v) : fmtL(v)}`)
+    const mark = s.tickLabels?.[i]
+    if (mark) lines.push(`Management: ${mark}`)
   }
   return lines
 }
@@ -233,6 +244,21 @@ function ChartCard({ cfg }: { cfg: ChartCfg }) {
             rx={1}
           />,
         )
+        const tick = s.ticks?.[i]
+        if (tick != null && Number.isFinite(tick)) {
+          const ty = yOf(tick, a)
+          bars.push(
+            <line
+              key={`tick${si}-${i}`}
+              x1={x + 0.4}
+              y1={ty}
+              x2={x + bw - 1.6}
+              y2={ty}
+              stroke="#111"
+              strokeWidth={2.4}
+            />,
+          )
+        }
       })
     })
 
@@ -336,6 +362,21 @@ function ChartCard({ cfg }: { cfg: ChartCfg }) {
               {s.name} Forecast
             </span>
           ))}
+        {cfg.series.some((s) => (s.ticks || []).some((v) => v != null)) && (
+          <span className={styles.chartLegItem}>
+            <span
+              className={styles.chartSwatchHollow}
+              style={{
+                border: 'none',
+                background: '#111',
+                height: 2,
+                width: 12,
+                borderRadius: 0,
+              }}
+            />
+            Management
+          </span>
+        )}
       </div>
       <div className={styles.chartSvgWrap}>
         <svg viewBox={`0 0 ${W} ${H}`} className={styles.chartSvg}>
@@ -396,6 +437,32 @@ export function FundCharts({
   const revTitle = ed
     ? `Financials (Next Earnings Date: ${ed} Est.)`
     : 'Financials'
+  const revPts = hasFwd ? series : histSeries
+  const mgmtMarks = revPts.map((p) => {
+    const mid = p.mgmt_revenue
+    if (!p.forecast || mid == null || !Number.isFinite(mid)) {
+      return {
+        y: null as number | null,
+        label: null as string | null,
+        metric: null as string | null,
+      }
+    }
+    const lo = p.mgmt_revenue_low
+    const hi = p.mgmt_revenue_high
+    const dollars =
+      lo != null &&
+      hi != null &&
+      Number.isFinite(lo) &&
+      Number.isFinite(hi) &&
+      Math.abs(hi - lo) > Math.abs(mid) * 0.005
+        ? `$${gfMoney(lo)}–$${gfMoney(hi)}`
+        : `$${gfMoney(mid)}`
+    const metric = p.mgmt_metric === 'operating_income' ? 'operating_income' : 'revenue'
+    const label = metric === 'operating_income' ? `operating income ${dollars}` : dollars
+    return { y: mid, label, metric }
+  })
+  const mgmtFor = (metric: 'revenue' | 'operating_income') =>
+    mgmtMarks.map((m) => (m.metric === metric ? m : { y: null, label: null, metric: null }))
 
   const charts: ChartCfg[] = [
     {
@@ -405,8 +472,10 @@ export function FundCharts({
         {
           name: 'Revenue',
           color: COLORS.blue,
-          values: col(hasFwd ? series : histSeries, 'revenue'),
+          values: col(revPts, 'revenue'),
           hollow: hasFwd ? hollow : undefined,
+          ticks: mgmtFor('revenue').map((m) => m.y),
+          tickLabels: mgmtFor('revenue').map((m) => m.label),
         },
         {
           name: 'Net Income',
@@ -419,6 +488,8 @@ export function FundCharts({
           color: COLORS.orange,
           values: col(hasFwd ? series : histSeries, 'ebitda'),
           hollow: hasFwd ? hollow : undefined,
+          ticks: mgmtFor('operating_income').map((m) => m.y),
+          tickLabels: mgmtFor('operating_income').map((m) => m.label),
         },
       ],
     },
@@ -427,17 +498,17 @@ export function FundCharts({
       fmtL: pctF,
       series: [
         {
-          name: 'Gross Margin %',
+          name: 'Gross Margin',
           color: COLORS.blue,
           values: col(histSeries, 'gross_margin_pct'),
         },
         {
-          name: 'Op. Margin %',
+          name: 'Op. Margin',
           color: COLORS.orange,
           values: col(histSeries, 'operating_margin_pct'),
         },
         {
-          name: 'Net Margin %',
+          name: 'Net Margin',
           color: COLORS.green,
           values: col(histSeries, 'net_margin_pct'),
         },
@@ -481,12 +552,12 @@ export function FundCharts({
       fmtL: pctF,
       series: [
         {
-          name: 'ROIC %',
+          name: 'ROIC',
           color: COLORS.green,
           values: col(histSeries, 'roic_pct'),
         },
         {
-          name: 'WACC % (est.)',
+          name: 'WACC (est.)',
           color: COLORS.red,
           values: col(histSeries, 'wacc_pct'),
         },

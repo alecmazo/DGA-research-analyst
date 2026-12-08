@@ -175,8 +175,10 @@ export function CompanyDashboard({
   // Do not blank the dashboard that is already on screen.
   useEffect(() => {
     const tk = (dash?.ticker || '').toUpperCase()
-    if (period !== 'annual' || !dash?.forecasts_pending || !tk) return
-    if (forecastTries.current >= 2) return
+    const waiting = !!(dash?.forecasts_pending || dash?.guidance_pending)
+    if (period !== 'annual' || !waiting || !tk) return
+    const cap = dash?.guidance_pending ? 6 : 2
+    if (forecastTries.current >= cap) return
     const timer = window.setTimeout(() => {
       const gen = loadGen.current
       if (activeTk.current !== tk || activePeriod.current !== 'annual') return
@@ -195,7 +197,7 @@ export function CompanyDashboard({
           /* keep the painted dashboard */
         }
       })()
-    }, 2200)
+    }, dash?.guidance_pending ? 3000 : 2200)
     return () => window.clearTimeout(timer)
   }, [dash, period])
 
@@ -438,11 +440,6 @@ export function CompanyDashboard({
               <div className={styles.entityLine}>
                 <strong>{dash.entity_name || dash.ticker}</strong>
                 <span className={styles.muted}>· {dash.ticker || ticker}</span>
-                {move && (
-                  <span className={`${styles.dayMove} ${moveTone}`}>
-                    {move.text}
-                  </span>
-                )}
               </div>
               {(dash.sector || dash.industry) && (
                 <div className={styles.sectorLine}>
