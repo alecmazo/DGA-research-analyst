@@ -9174,7 +9174,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui851-20261208-fin-cards"
+WEB_BUILD_VERSION = "ui852-20261208-report-price"
 
 
 @app.get("/api/build")
@@ -11276,6 +11276,31 @@ def get_report(ticker: str, provider: str = "grok", as_stored: bool = False, mod
                 f"This report is not finished ({gap}). "
                 "Re-run Analyze to write the rest from the cutoff."
             )
+        # The saved cover keeps the price from the day the note was written.
+        # Show the last from this session instead. The file is not rewritten,
+        # and an older version keeps the price it was filed with.
+        try:
+            live = _report_display_quote(payload.get("ticker") or ticker)
+            px = live.get("price") if isinstance(live, dict) else None
+            md_now = payload.get("report_md") or ""
+            if px is not None and md_now:
+                as_of = str(live.get("as_of") or "")[:10]
+                payload["report_md"] = analyst.refresh_displayed_cover_price(
+                    md_now, px, as_of or None,
+                )
+                payload["current_price"] = px
+                if live.get("pct_change") is not None:
+                    payload["pct_change"] = live.get("pct_change")
+                pt = payload.get("price_target")
+                try:
+                    pt_f = float(pt) if pt is not None else None
+                    px_f = float(px)
+                    if pt_f and px_f:
+                        payload["upside_pct"] = round((pt_f - px_f) / px_f * 100.0, 2)
+                except (TypeError, ValueError, ZeroDivisionError):
+                    pass
+        except Exception as e:
+            print(f"[report] {ticker}: live cover price: {e!s:.120}", flush=True)
         return payload
 
     def _iso(v):
@@ -12391,6 +12416,27 @@ def download_xlsx(
     )
 
 
+def _report_display_quote(symbol: str) -> dict:
+    """Last price for the report cover. Memory within 90s, else the store
+    from the last session. Does not call Yahoo; the report page does that
+    on /api/quote and stamps again when the print is newer.
+    """
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return {}
+    now = time.time()
+    cached = _QUOTE_CACHE.get(sym) or {}
+    if (cached.get("price") is not None
+            and (now - float(cached.get("_ts") or 0)) < _QUOTE_TTL):
+        return cached
+    try:
+        row = (_db_quotes([sym], max_age_s=4 * 86400) or {}).get(sym) or {}
+    except Exception as e:
+        print(f"[report] {sym}: display quote: {e!s:.80}", flush=True)
+        return {}
+    return row if row.get("price") is not None else {}
+
+
 @app.get("/api/quote/{ticker}")
 def get_quote(ticker: str):
     """Return live market price for *ticker* (fast path for report hero).
@@ -12398,6 +12444,10 @@ def get_quote(ticker: str):
     Prefer market_data Yahoo chart (bar prev-close) first — typically <300ms.
     Fall back to analyst snapshot / Tiingo only when that misses. The old order
     (snapshot first) could stall report open for several seconds.
+
+    A store row is used only when it is under 90 seconds old, or when every
+    live source missed. Returning any store price from the last five days
+    used to skip Yahoo, so a report kept showing a last from months ago.
     """
     original  = ticker.strip().upper().rstrip("*")
     now = time.time()
@@ -12413,16 +12463,24 @@ def get_quote(ticker: str):
             "as_of": cached.get("as_of"),
             "source": "cache",
         }
+
+    def _remember(row: dict) -> dict:
+        if row.get("price") is not None:
+            _QUOTE_CACHE[original] = {**row, "_ts": time.time()}
+        return row
+
     try:
-        stored = (_db_quotes([original], max_age_s=5 * 86400) or {}).get(original) or {}
-        if stored.get("price") is not None:
-            return {
+        fresh = (_db_quotes([original], max_age_s=90) or {}).get(original) or {}
+        if fresh.get("price") is not None:
+            px, pct = _quote_fields(
+                fresh.get("price"), fresh.get("pct_change"), fresh.get("as_of"))
+            return _remember({
                 "ticker": original,
-                "price": stored.get("price"),
-                "pct_change": stored.get("pct_change"),
-                "as_of": stored.get("as_of"),
+                "price": px,
+                "pct_change": pct,
+                "as_of": fresh.get("as_of"),
                 "source": "store",
-            }
+            })
     except Exception as e:
         print(f"[quote] {original}: store: {e!s:.80}", flush=True)
     # Skip Yahoo/Tiingo entirely for tickers in the exclusion list —
@@ -12481,6 +12539,23 @@ def get_quote(ticker: str):
         if t.get("price") is not None:
             snapshot = {**snapshot, "price": t["price"], "pct_change": t.get("pct_change")}
             print(f"[quote] {original}: Yahoo miss → Tiingo hit")
+    # 4) Last-session store only after every live source missed.
+    if snapshot.get("price") is None:
+        try:
+            stored = (_db_quotes([original], max_age_s=4 * 86400) or {}).get(original) or {}
+            if stored.get("price") is not None:
+                snapshot = {
+                    "price": stored.get("price"),
+                    "pct_change": stored.get("pct_change"),
+                    "as_of": stored.get("as_of"),
+                    "source": "store",
+                }
+                print(
+                    f"[quote] {original}: live miss → store as_of {stored.get('as_of')}",
+                    flush=True,
+                )
+        except Exception as e:
+            print(f"[quote] {original}: store fallback: {e!s:.80}", flush=True)
     for k in list(snapshot.keys()):
         if str(k).startswith("debug_"):
             snapshot.pop(k, None)
@@ -12488,7 +12563,7 @@ def get_quote(ticker: str):
         snapshot.get("price"), snapshot.get("pct_change"), snapshot.get("as_of"))
     snapshot["price"] = px
     snapshot["pct_change"] = pct
-    return {"ticker": original, **snapshot}
+    return _remember({"ticker": original, **snapshot})
 
 
 # ── SPY YTD cache (TTL: 15 min) ───────────────────────────────────────────────

@@ -249,6 +249,44 @@ def test_cover_price_is_replaced_with_the_live_last():
     assert "June 08, 2026" not in out
 
 
+def test_reading_a_saved_note_shows_todays_price():
+    import DGA_analyst as analyst
+    src = (
+        "**DGA CAPITAL RESEARCH** | May 22, 2026\n\n"
+        "**12-Month Price Target:** $1,050 | Implied Return: +18.3%\n"
+        "**Current Price:** $887.51 (as of 2026-05-22) | 52-Week Range: $336.24–$931.35\n\n"
+        "We rate Caterpillar **BUY** with a 12-month price target of $1,050, "
+        "representing 18.3% upside from the current $887.51 level.\n"
+    )
+    out = analyst.refresh_displayed_cover_price(src, 563.25, "2026-12-08")
+    assert "May 22, 2026" in out
+    assert "$887.51" not in out
+    assert "$563.25" in out
+    assert "as of 2026-12-08" in out
+    assert "18.3%" not in out
+    assert "+86.4%" in out
+    assert "86.4% upside" in out
+    assert "$336.24" in out
+    same = analyst.refresh_displayed_cover_price(out, 563.25, "2026-12-08")
+    assert same == out
+
+
+def test_quote_endpoint_does_not_prefer_a_multi_day_store_price():
+    src = (ROOT / "api/server.py").read_text(encoding="utf-8")
+    fn = src.split("def get_quote(", 1)[1].split("\n# ── SPY YTD", 1)[0]
+    assert "max_age_s=5 * 86400" not in fn
+    assert fn.find("max_age_s=90") < fn.find("get_quotes")
+    assert fn.find("get_quotes") < fn.find("max_age_s=4 * 86400")
+    report = src.split("def get_report(", 1)[1].split("\ndef _iso(", 1)[0]
+    assert "refresh_displayed_cover_price" in report
+    page = (ROOT / "web/gp-app/src/pages/ReportPage.tsx").read_text(encoding="utf-8")
+    modal = (ROOT / "web/gp-app/src/components/desk/ReportModal.tsx").read_text(encoding="utf-8")
+    assert "stampCoverPrice" in page
+    assert "stampCoverPrice" in modal
+    assert "known?.price == null" not in page
+    assert "known?.price == null" not in modal
+
+
 def test_copied_cover_is_the_prior_run():
     import DGA_analyst as analyst
     prior = {"asof": "2026-06-08", "current_price": 110.27}

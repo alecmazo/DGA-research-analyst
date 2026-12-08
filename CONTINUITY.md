@@ -428,6 +428,7 @@ same repo is worked on the Mac mini at home, a laptop, and Railway deploys.
 | **All-time closed** | **`ui849-20261203-alltime-closed`** | A managed account opens with the all-time performance card collapsed. The header still shows months and CAGR. |
 | **YTD delta** | **`ui850-20261203-ytd-delta`** | Monthly Performance YTD adds a last column, Delta. It is the portfolio return minus the benchmark for that period. |
 | **Financials cards** | **`ui851-20261208-fin-cards`** | The quote card shows the day change once, beside the price. Margin and ROIC labels drop the extra percent sign. The next forecast year has a black tick at management's outlook from the latest earnings release. Sales guidance ticks revenue. Operating-income guidance ticks the EBITDA bar and the hover names operating income. |
+| **Report price** | **`ui852-20261208-report-price`** | The open report shows today's last on the cover and in the price chip. A saved note keeps the research date. The quote route asks the market before it will use a store price older than 90 seconds. |
 | **Railway Pro** | (hosting, no build bump) | Workspace is Pro as of 2026-10-22, upgraded from Hobby. Single-process start and malloc trim stay. |
 | **Mobile Markets news** | phone OTA `mobile-ui32-markets-news-20261015` (no WEB_BUILD_VERSION bump) | Earnings and Market Wire moved from Research to Markets. Daily Brief removed from Markets. Market Pulse is GET /api/market/pulse (Yahoo/Google RSS, no LLM), ranked by |day %|. Desktop unchanged. |
 | **Mobile podcasts** | phone OTA `mobile-ui33-podcast-shows-20261026` (no WEB_BUILD_VERSION bump) | The phone player has DGA HiTech and Systems Over Goals Daily. Each episode plays its own file. Daily rows show the episode title. |
@@ -638,4 +639,4 @@ On This Mac, the card under Compare builds a ten-name book from saved local note
 - UI: Saved Reports `vN` / Δ pills; report modal delta banner + thesis timeline; Financials Value Rank spark from `ticker_metric_snapshots`.
 - APIs: `GET /api/report/{ticker}/history`, `GET /api/report/{ticker}/version/{id}`.
 
-*Last updated: 2026-12-08 · Agent: Cursor · Built: `ui851-20261208-fin-cards` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui852-YYYYMMDD-slug`*
+*Last updated: 2026-12-08 · Agent: Cursor · Built: `ui852-20261208-report-price` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui853-YYYYMMDD-slug`*

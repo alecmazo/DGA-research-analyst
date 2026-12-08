@@ -2094,11 +2094,19 @@ def fresh_report_file(path, *, max_age_sec: int = 45 * 60, now: float | None = N
     return 0 <= age <= max_age_sec
 
 
-def stamp_live_cover_price(report_text: str, price, as_of: str | None = None) -> str:
+def stamp_live_cover_price(
+    report_text: str,
+    price,
+    as_of: str | None = None,
+    *,
+    rewrite_header_date: bool = True,
+) -> str:
     """Force the cover Current Price to the live last from this run.
 
     The model was copying the prior report's price into the new cover. The
-    saved summary then kept that stale print after a rerun.
+    saved summary then kept that stale print after a rerun. A display refresh
+    passes rewrite_header_date=False so the research date stays the day the
+    note was written.
     """
     if not report_text or price is None:
         return report_text or ""
@@ -2121,7 +2129,7 @@ def stamp_live_cover_price(report_text: str, price, as_of: str | None = None) ->
         return f"{m.group(1)}{shown}{tail}"
 
     new, n = price_re.subn(_price, report_text, count=1)
-    if date:
+    if date and rewrite_header_date:
         try:
             pretty = datetime.strptime(date, "%Y-%m-%d").strftime("%B %d, %Y")
         except ValueError:
@@ -2147,6 +2155,70 @@ def stamp_live_cover_price(report_text: str, price, as_of: str | None = None) ->
             ret_re = re.compile(r"(Implied Return:\s*)([+-]?\d+(?:\.\d+)?\s*%)", re.IGNORECASE)
             new, _ = ret_re.subn(lambda m: f"{m.group(1)}{up:+.1f}%", new, count=1)
     return new
+
+
+def refresh_displayed_cover_price(report_text: str, price, as_of: str | None = None) -> str:
+    """Show today's last on the cover of a saved note.
+
+    The stored report keeps the price from the day it was written. Reading it
+    later was still showing that print (CAT stayed at $887.51 from May while
+    the shares traded near $563). The research date stays. The Current Price
+    line, its as-of date, the implied return, and the same dollar amount in
+    the opening paragraph move to this price. The file on disk is not rewritten.
+    """
+    if not report_text or price is None:
+        return report_text or ""
+    try:
+        px = float(price)
+    except (TypeError, ValueError):
+        return report_text
+    if px <= 0:
+        return report_text
+    old_m = re.search(
+        r"(?:\*\*)?Current Price:(?:\*\*)?\s*\$([0-9]{1,5}(?:,[0-9]{3})*(?:\.[0-9]+)?)",
+        report_text[:8000],
+        re.IGNORECASE,
+    )
+    old = None
+    if old_m:
+        try:
+            old = float(old_m.group(1).replace(",", ""))
+        except ValueError:
+            old = None
+    old_ret = re.search(
+        r"Implied Return:\s*([+-]?\d+(?:\.\d+)?\s*%)",
+        report_text[:5000],
+        re.IGNORECASE,
+    )
+    day = str(as_of or datetime.now().strftime("%Y-%m-%d"))[:10]
+    stamped = stamp_live_cover_price(report_text, px, day, rewrite_header_date=False)
+    if old is None or abs(old - px) < 0.005:
+        return stamped
+    shown = f"${px:,.2f}"
+    amounts = {f"${old:,.2f}", f"${old:.2f}"}
+    head, tail = stamped[:4500], stamped[4500:]
+    for amount in amounts:
+        if amount != shown:
+            head = head.replace(amount, shown)
+    if old_ret is not None:
+        try:
+            up = None
+            pt = re.search(
+                r"12-Month Price Target:\*\*\s*\$([0-9]{1,5}(?:,[0-9]{3})*(?:\.[0-9]+)?)",
+                stamped[:5000],
+                re.IGNORECASE,
+            )
+            if pt:
+                target = float(pt.group(1).replace(",", ""))
+                up = (target - px) / px * 100.0
+        except (TypeError, ValueError, ZeroDivisionError):
+            up = None
+        if up is not None:
+            bare = re.sub(r"\s+", "", old_ret.group(1)).lstrip("+")
+            plain = f"{up:.1f}%"
+            if bare and bare != plain:
+                head = head.replace(bare, plain)
+    return head + tail
 
 
 def edgar_period_is_newer(stored_end: str | None, edgar_end: str | None) -> bool:

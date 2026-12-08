@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { api, type Quote, type ReportDetail } from '@/lib/api'
-import { readQuote } from '@/lib/quoteBook'
+import { publishQuotes } from '@/lib/quoteBook'
+import { impliedUpside, stampCoverPrice } from '@/lib/coverPrice'
 import { fmtPct, fmtPx, pctClass, relativeTime } from '@/lib/format'
 import { renderMd, reportMarkdown } from '@/lib/md'
 import styles from './deskWidgets.module.css'
@@ -23,19 +24,22 @@ export function ReportModal({ ticker, provider = 'grok', onClose }: Props) {
     ;(async () => {
       setLoading(true)
       setErr(null)
+      setQuote(null)
       try {
-        const known = readQuote(ticker)
-        if (known?.price != null) setQuote(known as Quote)
         const r = await api<ReportDetail>(
           `/api/report/${encodeURIComponent(ticker)}?provider=${encodeURIComponent(provider)}&as_stored=1`,
         )
         if (!alive) return
         setData(r)
-        if (known?.price == null) {
-          api<Quote>(`/api/quote/${encodeURIComponent(ticker)}`)
-            .then((q) => { if (alive) setQuote(q) })
-            .catch(() => {})
-        }
+        api<Quote>(`/api/quote/${encodeURIComponent(ticker)}`)
+          .then((q) => {
+            if (!alive || q?.price == null) return
+            setQuote(q)
+            publishQuotes({
+              [ticker]: { price: q.price, pct: q.pct ?? q.pct_change ?? null },
+            })
+          })
+          .catch(() => {})
       } catch (e) {
         if (!alive) return
         setErr(e instanceof Error ? e.message : 'Failed to load report')
@@ -61,8 +65,16 @@ export function ReportModal({ ticker, provider = 'grok', onClose }: Props) {
   }, [onClose])
 
   const md = reportMarkdown(data)
-  const html = useMemo(() => (md ? renderMd(md) : ''), [md])
-  const pct = quote?.pct ?? quote?.pct_change ?? null
+  const quotePx = quote?.price != null ? Number(quote.price) : null
+  const shownPrice =
+    quotePx != null && !Number.isNaN(quotePx) ? quotePx : (data?.current_price ?? null)
+  const shownMd = useMemo(() => {
+    if (!md || shownPrice == null || Number.isNaN(Number(shownPrice))) return md
+    return stampCoverPrice(md, Number(shownPrice), quote?.as_of)
+  }, [md, shownPrice, quote?.as_of])
+  const html = useMemo(() => (shownMd ? renderMd(shownMd) : ''), [shownMd])
+  const pct = quote?.pct ?? quote?.pct_change ?? data?.pct_change ?? null
+  const upside = impliedUpside(data?.price_target, shownPrice) ?? data?.upside_pct
   const shownProvider = (data?.provider || provider).toLowerCase()
 
   return (
@@ -106,7 +118,7 @@ export function ReportModal({ ticker, provider = 'grok', onClose }: Props) {
         <div className={styles.modalMetrics}>
           <div>
             <span>Price</span>
-            <strong>{fmtPx(quote?.price)}</strong>
+            <strong>{fmtPx(shownPrice)}</strong>
           </div>
           <div>
             <span>Day</span>
@@ -128,8 +140,8 @@ export function ReportModal({ ticker, provider = 'grok', onClose }: Props) {
           </div>
           <div>
             <span>Upside</span>
-            <strong className={pctClass(data?.upside_pct)}>
-              {fmtPct(data?.upside_pct)}
+            <strong className={pctClass(upside)}>
+              {fmtPct(upside)}
             </strong>
           </div>
         </div>

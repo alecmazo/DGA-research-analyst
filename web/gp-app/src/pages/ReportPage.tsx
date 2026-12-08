@@ -11,7 +11,8 @@ import {
   type ReportHistoryVersion,
 } from '@/lib/api'
 import { getCachedUser } from '@/lib/auth'
-import { readQuote } from '@/lib/quoteBook'
+import { publishQuotes } from '@/lib/quoteBook'
+import { impliedUpside, stampCoverPrice } from '@/lib/coverPrice'
 import { fmtPct, fmtPx, pctClass, printEngineName, relativeTime, scrubPrintEngineNames } from '@/lib/format'
 import { shortModelLabel } from '@/lib/localOllama'
 import { grokEarningsHref } from '@/lib/grokEarnings'
@@ -102,9 +103,8 @@ export function ReportPage() {
       setViewId('current')
       setViewMd(null)
       setViewSnap(null)
+      setQuote(null)
       try {
-        const known = readQuote(ticker)
-        if (known?.price != null) setQuote(known as Quote)
         const modelBit = localModelQuery
           ? `&model=${encodeURIComponent(localModelQuery)}`
           : ''
@@ -120,11 +120,15 @@ export function ReportPage() {
         setData(r)
         setHistory(h)
         if (h?.current) setViewSnap(h.current)
-        if (known?.price == null) {
-          api<Quote>(`/api/quote/${encodeURIComponent(ticker)}`)
-            .then((q) => { if (alive) setQuote(q) })
-            .catch(() => {})
-        }
+        api<Quote>(`/api/quote/${encodeURIComponent(ticker)}`)
+          .then((q) => {
+            if (!alive || q?.price == null) return
+            setQuote(q)
+            publishQuotes({
+              [ticker]: { price: q.price, pct: q.pct ?? q.pct_change ?? null },
+            })
+          })
+          .catch(() => {})
       } catch (e) {
         if (alive) setErr(e instanceof Error ? e.message : 'Failed to load report')
       } finally {
@@ -285,16 +289,20 @@ export function ReportPage() {
   const shownPrice =
     quotePx != null && !Number.isNaN(quotePx) ? quotePx : (data?.current_price ?? null)
   const pct = quote?.pct ?? quote?.pct_change ?? data?.pct_change ?? null
+  const shownMd = useMemo(() => {
+    if (viewId !== 'current' || !md || quotePx == null || Number.isNaN(quotePx)) return md
+    return stampCoverPrice(md, quotePx, quote?.as_of)
+  }, [md, viewId, quotePx, quote?.as_of])
   const shownProvider = isolated ? 'local' : (data?.provider || provider).toLowerCase()
   const localModel = (data?.model || 'gpt-oss-20b-finance').trim()
   const localLabel = `local · ${localModel}`
   const printName = isolated || shownProvider === 'local' ? localLabel : printEngineName(shownProvider)
   const html = useMemo(() => {
-    if (!md) return ''
-    const rendered = renderMd(md)
+    if (!shownMd) return ''
+    const rendered = renderMd(shownMd)
     if (isolated || shownProvider === 'local') return rendered
     return scrubPrintEngineNames(rendered)
-  }, [md, isolated, shownProvider])
+  }, [shownMd, isolated, shownProvider])
   const engines = new Set(
     (data?.providers || []).map((p) => String(p || '').toLowerCase()),
   )
@@ -336,7 +344,12 @@ export function ReportPage() {
 
   const displayRating = viewSnap?.rating ?? data?.rating
   const displayTarget = viewSnap?.price_target ?? data?.price_target
-  const displayUpside = viewSnap?.upside_pct ?? data?.upside_pct
+  const storedUpside = viewSnap?.upside_pct ?? data?.upside_pct
+  const liveUpside =
+    viewId === 'current'
+      ? impliedUpside(displayTarget == null ? null : Number(displayTarget), shownPrice)
+      : null
+  const displayUpside = liveUpside != null ? liveUpside : storedUpside
   const displayWhen =
     viewId === 'current'
       ? data?.generated_at || data?.report_date
