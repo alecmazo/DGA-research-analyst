@@ -440,6 +440,7 @@ same repo is worked on the Mac mini at home, a laptop, and Railway deploys.
 | **Report financials** | **`ui861-20261210-report-financials`** | Every local and frontier report ends with the annual Company Dashboard from Financials, using the same charts. |
 | **Drop Gemma 12B** | **`ui862-20261210-drop-gemma12`** | Gemma 12B is no longer a local model choice. GPT-oss and Gemma 26B remain. |
 | **Local list price** | **`ui863-20261210-local-list-price`** | Saved Local Reports uses the cover price, then the latest quote. A sentence after "current price" no longer becomes the last. |
+| **Credit CDS** | **`ui864-20261210-credit-cds`** | Credit has a CDS tab. The board is the ICE Clear Credit end-of-day settlement price. It is not a live Bloomberg CMAN spread. Held off main. |
 | **Railway Pro** | (hosting, no build bump) | Workspace is Pro as of 2026-10-22, upgraded from Hobby. Single-process start and malloc trim stay. |
 | **Mobile Markets news** | phone OTA `mobile-ui32-markets-news-20261015` (no WEB_BUILD_VERSION bump) | Earnings and Market Wire moved from Research to Markets. Daily Brief removed from Markets. Market Pulse is GET /api/market/pulse (Yahoo/Google RSS, no LLM), ranked by |day %|. Desktop unchanged. |
 | **Mobile podcasts** | phone OTA `mobile-ui33-podcast-shows-20261026` (no WEB_BUILD_VERSION bump) | The phone player has DGA HiTech and Systems Over Goals Daily. Each episode plays its own file. Daily rows show the episode title. |
@@ -650,4 +651,4 @@ On This Mac, the card under Compare builds a ten-name book from saved local note
 - UI: Saved Reports `vN` / Δ pills; report modal delta banner + thesis timeline; Financials Value Rank spark from `ticker_metric_snapshots`.
 - APIs: `GET /api/report/{ticker}/history`, `GET /api/report/{ticker}/version/{id}`.
 
-*Last updated: 2026-12-10 · Agent: Cursor · Built: `ui863-20261210-local-list-price` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui864-YYYYMMDD-slug`*
+*Last updated: 2026-12-10 · Agent: Cursor · Built: `ui864-20261210-credit-cds` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui865-YYYYMMDD-slug`*

@@ -10,4 +10,6 @@ Low and unconfirmed facts stay out of the totals. Missing covenants say "not pub
 
 Deep dive is refused until the model packet is attested. The route will not choose Grok or Claude on its own.
 
+The CDS tab is `GET /api/credit/cds`. It reads the public ICE Clear Credit single-name settlement file, one end-of-day cleared price, and labels that price as a settlement. The on-the-run row is the USD senior 100-coupon contract. The file does not contain the Bloomberg CMAN spread, so the page does not convert the price into a spread. A live cell stays empty until `POST /api/credit/cds/live` stores a snap whose source is `bloomberg_cman`, `ice_data`, or `sp_global`. A failed ICE fetch stays empty. Saved settlement days are the chart. There is no backfilled history.
+
 Tests: `tests/test_credit_calc.py`, `tests/test_credit_fixture.py`, `tests/test_credit_market.py`, `tests/test_credit_store.py`, `tests/test_credit_universe.py`, `tests/test_credit_filing.py`.

@@ -9,6 +9,21 @@ from decimal import Decimal
 
 from fastapi import APIRouter, HTTPException, Request
 
+from credit.cds import (
+    FEED_NOTE,
+    ICE_PAGE,
+    accept_live,
+    board_rows,
+    load_settlements,
+    live_map,
+    merge_history,
+    name_packet,
+    persist_live,
+    series_stats,
+    persist_prints,
+    read_history,
+    read_live_map,
+)
 from credit.filing import filing_view, load_filing
 from credit.fixture import CIK, build_fixture
 from credit.present import build_view
@@ -73,6 +88,13 @@ def _saved_packet(cik: str) -> dict | None:
     return saved
 
 
+def _connect():
+    store = get_store()
+    if isinstance(store, PostgresStore):
+        return store._connect
+    return None
+
+
 def _view_for(cik: str, body: dict | None = None, entered_by: str = "") -> dict:
     saved = _saved_packet(cik)
     if saved:
@@ -124,6 +146,81 @@ def create_router(claims_fn) -> APIRouter:
             body = {}
         who = str(claims.get("email") or claims.get("sub") or "")
         return {"ok": True, **_plain(_view_for(_cik(cik), body, who))}
+
+    @router.get("/cds")
+    def cds_board(request: Request, q: str = "", scope: str = "run"):
+        gp(request)
+        if scope not in {"run", "all"}:
+            raise HTTPException(400, "Scope is run or all.")
+        try:
+            rows, stale, fresh = load_settlements()
+        except ValueError as exc:
+            raise HTTPException(502, str(exc)) from exc
+        if fresh:
+            persist_prints(_connect(), rows)
+        shown = board_rows(rows, q, scope)
+        live = {**read_live_map(_connect())}
+        live.update(live_map())
+        payload = []
+        for row in shown:
+            item = dict(row)
+            snap = live.get(row["red"])
+            item["live_spread_bp"] = None if not snap else snap.get("spread_bp")
+            item["live_source"] = None if not snap else snap.get("source")
+            payload.append(item)
+        as_of = payload[0]["clearing_date"] if payload else (rows[0]["clearing_date"] if rows else "")
+        return {
+            "ok": True,
+            "live": False,
+            "as_of": as_of,
+            "source": "ICE Clear Credit settlement",
+            "source_url": ICE_PAGE,
+            "note": FEED_NOTE,
+            "stale": bool(stale),
+            "stale_note": stale,
+            "count": len(payload),
+            "rows": _plain(payload),
+        }
+
+    @router.get("/cds/{red}")
+    def cds_name(red: str, request: Request):
+        gp(request)
+        try:
+            rows, stale, _fresh = load_settlements()
+        except ValueError as exc:
+            raise HTTPException(502, str(exc)) from exc
+        packet = name_packet(rows, red)
+        if not packet:
+            raise HTTPException(404, "That name is not in the ICE settlement file.")
+        connect = _connect()
+        points = merge_history(packet["history"], read_history(connect, packet["focus"]["instrument"]))
+        packet["history"] = points
+        packet["stats"] = series_stats(points)
+        stored = read_live_map(connect).get(packet["red"])
+        if stored and not packet["live"]:
+            packet["live"] = stored
+        packet["ok"] = True
+        packet["live_connected"] = packet["live"] is not None
+        packet["source"] = "ICE Clear Credit settlement"
+        packet["source_url"] = ICE_PAGE
+        packet["note"] = FEED_NOTE
+        packet["stale"] = bool(stale)
+        packet["stale_note"] = stale
+        return _plain(packet)
+
+    @router.post("/cds/live")
+    def cds_live(request: Request):
+        """Store one licensed snap. This does not read Bloomberg or invent a spread."""
+        claims = gp(request)
+        from api.server import _request_json_sync
+        body = _request_json_sync(request) or {}
+        who = str(claims.get("email") or claims.get("sub") or "")
+        try:
+            snap = accept_live(body, who)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        persist_live(_connect(), snap)
+        return {"ok": True, "live": _plain(snap)}
 
     @router.post("/issuers/{cik}/deep-dive")
     def deep_dive(cik: str, request: Request):

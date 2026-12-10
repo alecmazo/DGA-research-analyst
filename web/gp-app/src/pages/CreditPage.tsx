@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { CreditCds } from './CreditCds'
 import { Panel } from '@/components/ui/Panel'
 import { Button } from '@/components/ui/Button'
 import { api } from '@/lib/api'
@@ -287,6 +288,8 @@ function staysOnBook(row: IssuerRow, desk: Desk, floor: number) {
 
 export function CreditPage() {
   const { issuer } = useParams()
+  const [params, setParams] = useSearchParams()
+  const tab = params.get('tab') === 'cds' ? 'cds' : 'book'
   const [issuers, setIssuers] = useState<IssuerRow[]>([])
   const [view, setView] = useState<View | null>(null)
   const [err, setErr] = useState('')
@@ -440,6 +443,24 @@ export function CreditPage() {
   if (!issuer) {
     return (
       <div className={styles.desk}>
+        <nav className={styles.tabs} aria-label="Credit views">
+          <button
+            type="button"
+            className={tab === 'book' ? styles.tabOn : styles.tab}
+            onClick={() => setParams({})}
+          >
+            High yield book
+          </button>
+          <button
+            type="button"
+            className={tab === 'cds' ? styles.tabOn : styles.tab}
+            onClick={() => setParams({ tab: 'cds' })}
+          >
+            CDS
+          </button>
+        </nav>
+        {tab === 'cds' ? <CreditCds /> : (
+        <>
         <header className={styles.mast}>
           <p className={styles.kicker}>DGA Capital · Credit</p>
           <h1>High yield book</h1>
@@ -506,6 +527,8 @@ export function CreditPage() {
             </tbody>
           </table>
         </div>
+        </>
+        )}
       </div>
     )
   }
