@@ -109,3 +109,5 @@ def test_opus_5_5_is_the_default_engine():
     one = server.index('@app.get("/api/report/{ticker}")')
     assert "def get_report" in server[one:one + 160]
     assert "_latest_archived_prior" not in server[one:one + 160]
+    body = server.split("def get_report(", 1)[1].split("\ndef ", 1)[0]
+    assert body.index("_read_local_report") < body.index("_fund_conn")

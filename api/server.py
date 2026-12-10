@@ -9242,7 +9242,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui856-20261210-report-body"
+WEB_BUILD_VERSION = "ui857-20261210-local-report"
 
 
 @app.get("/api/build")
@@ -11227,6 +11227,155 @@ def _latest_archived_prior(ticker: str, provider: str) -> dict | None:
     }
 
 
+def _read_local_report(ticker: str, model: str = "") -> dict | None:
+    """One direct read of the saved local note.
+
+    Opening the note used to check out the shared fund pool, which also runs
+    migrations and a second quote query. When that checkout stalled, the
+    browser showed "Failed to fetch" and the page stayed empty. None means
+    this ticker has no local note. A connection error propagates so the
+    caller can use the older path.
+    """
+    from api.domains.local_finance_llm import is_model_refusal, local_model as _local_model
+
+    conn = psycopg2.connect(
+        os.environ["DATABASE_URL"],
+        connect_timeout=5,
+        options="-c statement_timeout=8000",
+    )
+    conn.autocommit = True
+    try:
+        with conn.cursor(cursor_factory=_RealDictCursor) as cur:
+            cur.execute(
+                """
+                SELECT report_md_local, local_generated_at, local_gamma_url,
+                       local_model, local_runs, local_rating, local_price_target,
+                       local_upside_pct, local_report_date, delta_from_prior
+                  FROM analyst_reports
+                 WHERE ticker = %s
+                """,
+                (ticker,),
+            )
+            row = cur.fetchone()
+            n_arch = 0
+            prior_row = None
+            try:
+                cur.execute(
+                    """
+                    SELECT COUNT(*) AS n
+                      FROM analyst_report_versions
+                     WHERE ticker=%s AND provider='local'
+                    """,
+                    (ticker,),
+                )
+                counted = cur.fetchone() or {}
+                n_arch = int(counted.get("n") or 0)
+                cur.execute(
+                    """
+                    SELECT rating, price_target, generated_at
+                      FROM analyst_report_versions
+                     WHERE ticker=%s AND provider='local'
+                     ORDER BY generated_at DESC NULLS LAST
+                     LIMIT 1
+                    """,
+                    (ticker,),
+                )
+                prior_row = cur.fetchone()
+            except Exception:
+                n_arch = 0
+                prior_row = None
+    finally:
+        conn.close()
+    if not row:
+        return None
+    row = dict(row)
+    views = _local_saved_views(row)
+    wanted = (model or "").strip()
+    resolved = _local_model(wanted) if wanted else ""
+    pick = None
+    if wanted:
+        pick = next((v for v in views if v.get("model") in (wanted, resolved)), None)
+    if pick is None and views:
+        pick = views[0]
+    local_md = (pick or {}).get("report_md") or row.get("report_md_local") or ""
+    if is_model_refusal(local_md):
+        local_md = ""
+    if not str(local_md).strip():
+        return None
+    try:
+        local_md = analyst.normalize_dga_report_md(local_md)
+    except Exception:
+        pass
+    generated = (pick or {}).get("generated_at") or row.get("local_generated_at")
+    if hasattr(generated, "isoformat"):
+        generated = generated.isoformat()
+    try:
+        has_docx = (analyst.STOCKS_FOLDER / f"{ticker}_DGA_Report_local.docx").exists()
+        has_pptx = (analyst.STOCKS_FOLDER / f"{ticker}_DGA_Presentation_local.pptx").exists()
+    except Exception:
+        has_docx = False
+        has_pptx = False
+    catalog = [
+        {"model": v.get("model"), "generated_at": v.get("generated_at")}
+        for v in views if (v.get("report_md") or "").strip()
+    ]
+    payload = {
+        "ticker": ticker,
+        "provider": "local",
+        "providers": ["local"],
+        "version_count": n_arch + 1,
+        "delta_from_prior": _parse_delta_blob(row.get("delta_from_prior"), "local"),
+        "report_md": local_md,
+        "generated_at": generated,
+        "has_docx": has_docx,
+        "has_pptx": has_pptx,
+        "gamma_url": row.get("local_gamma_url"),
+        "gamma_generated_at": None,
+        "model": (pick or {}).get("model") or row.get("local_model") or _local_model(),
+        "local_models": catalog,
+        "rating": (pick or {}).get("rating") or row.get("local_rating"),
+        "price_target": (pick or {}).get("price_target"),
+        "upside_pct": (pick or {}).get("upside_pct"),
+        "current_price": (pick or {}).get("current_price"),
+        "pct_change": (pick or {}).get("pct_change"),
+    }
+    try:
+        md_now = payload.get("report_md") or ""
+        if md_now and prior_row and "Thesis Continuity vs Prior DGA Report" not in md_now:
+            when = prior_row.get("generated_at")
+            if hasattr(when, "isoformat"):
+                when = when.isoformat()
+            when = str(when or "")[:10]
+            try:
+                old_pt = float(prior_row.get("price_target")) if prior_row.get("price_target") is not None else None
+            except (TypeError, ValueError):
+                old_pt = None
+            prior = {
+                "rating": prior_row.get("rating"),
+                "price_target": old_pt,
+                "asof": when,
+                "generated_hint": when,
+            }
+            if prior.get("rating") or prior.get("price_target") is not None:
+                try:
+                    summary = analyst.extract_summary_from_report(md_now) or {}
+                except Exception:
+                    summary = {}
+                if payload.get("rating"):
+                    summary["rating"] = payload.get("rating")
+                if payload.get("price_target") is not None:
+                    summary["price_target"] = payload.get("price_target")
+                try:
+                    thesis = analyst.extract_thesis_snippet(md_now, max_chars=500)
+                except Exception:
+                    thesis = ""
+                section = analyst.what_changed_section(prior, summary, thesis)
+                payload["report_md"] = analyst.insert_thesis_continuity(md_now, section)
+    except Exception as exc:
+        print(f"[local] continuity {ticker}: {exc!s:.120}", flush=True)
+    return payload
+
+
 @app.get("/api/report/{ticker}")
 def get_report(ticker: str, provider: str = "grok", as_stored: bool = False, model: str = "", request: Request = None):
     if request is not None and _request_is_demo(request):
@@ -11252,6 +11401,17 @@ def get_report(ticker: str, provider: str = "grok", as_stored: bool = False, mod
         provider = "kimi"
     if provider not in ("grok", "claude", "kimi", "deepseek", "local"):
         provider = "grok"
+    if provider == "local" and _PSYCOPG2_OK and os.environ.get("DATABASE_URL"):
+        # Do this before the pooled read. A stalled checkout never sends a
+        # response, and the page then says "Failed to fetch".
+        try:
+            fast = _read_local_report(ticker, model)
+        except Exception as exc:
+            print(f"[local] direct read {ticker}: {exc!s:.160}", flush=True)
+            fast = None
+        else:
+            if fast:
+                return fast
     held_local: dict | None = None
 
     def _present_md(md: str, *, row=None, payload: dict) -> dict:

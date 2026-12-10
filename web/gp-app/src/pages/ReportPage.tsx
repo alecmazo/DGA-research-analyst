@@ -108,10 +108,20 @@ export function ReportPage() {
         const modelBit = localModelQuery
           ? `&model=${encodeURIComponent(localModelQuery)}`
           : ''
+        const reportPath =
+          `/api/report/${encodeURIComponent(ticker)}?provider=${encodeURIComponent(provider)}&as_stored=1${modelBit}`
+        const loadReport = async () => {
+          try {
+            return await api<ReportDetail>(reportPath)
+          } catch (e) {
+            const msg = e instanceof Error ? e.message : ''
+            if (!/Failed to fetch|NetworkError|Load failed/i.test(msg)) throw e
+            await new Promise((resolve) => setTimeout(resolve, 500))
+            return await api<ReportDetail>(reportPath)
+          }
+        }
         const [r, h] = await Promise.all([
-          api<ReportDetail>(
-            `/api/report/${encodeURIComponent(ticker)}?provider=${encodeURIComponent(provider)}&as_stored=1${modelBit}`,
-          ),
+          loadReport(),
           api<ReportHistory>(
             `/api/report/${encodeURIComponent(ticker)}/history?provider=${encodeURIComponent(provider)}`,
           ).catch(() => null),

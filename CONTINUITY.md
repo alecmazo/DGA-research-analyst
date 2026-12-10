@@ -433,6 +433,7 @@ same repo is worked on the Mac mini at home, a laptop, and Railway deploys.
 | **Model cards** | **`ui854-20261210-model-cards`** | Saved Reports lists the book again. Each Settings model card links to that provider's usage dashboard. Claude Opus 5.5 is priced at $4 / $20. An older CLAUDE_MODEL pin does not keep the desk on Opus 5. |
 | **Thesis continuity** | **`ui855-20261210-thesis-continuity`** | A Claude or Grok rerun adds Thesis Continuity after the new note, with the prior rating and target and this run's thesis. The prior note is still not in the prompt. An open report shows the section from the archived prior when the saved note does not already have it. |
 | **Report body** | **`ui856-20261210-report-body`** | Opening a report returns the note again. The report route had been attached to the prior-target lookup, so DGA-G and DGA-C showed the header and an empty body. |
+| **Local report** | **`ui857-20261210-local-report`** | A local note opens on its own database read. The page retries once if the browser drops the request. |
 | **Railway Pro** | (hosting, no build bump) | Workspace is Pro as of 2026-10-22, upgraded from Hobby. Single-process start and malloc trim stay. |
 | **Mobile Markets news** | phone OTA `mobile-ui32-markets-news-20261015` (no WEB_BUILD_VERSION bump) | Earnings and Market Wire moved from Research to Markets. Daily Brief removed from Markets. Market Pulse is GET /api/market/pulse (Yahoo/Google RSS, no LLM), ranked by |day %|. Desktop unchanged. |
 | **Mobile podcasts** | phone OTA `mobile-ui33-podcast-shows-20261026` (no WEB_BUILD_VERSION bump) | The phone player has DGA HiTech and Systems Over Goals Daily. Each episode plays its own file. Daily rows show the episode title. |
@@ -643,4 +644,4 @@ On This Mac, the card under Compare builds a ten-name book from saved local note
 - UI: Saved Reports `vN` / Δ pills; report modal delta banner + thesis timeline; Financials Value Rank spark from `ticker_metric_snapshots`.
 - APIs: `GET /api/report/{ticker}/history`, `GET /api/report/{ticker}/version/{id}`.
 
-*Last updated: 2026-12-10 · Agent: Cursor · Built: `ui856-20261210-report-body` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui857-YYYYMMDD-slug`*
+*Last updated: 2026-12-10 · Agent: Cursor · Built: `ui857-20261210-local-report` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui858-YYYYMMDD-slug`*
