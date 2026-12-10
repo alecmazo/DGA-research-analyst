@@ -2,12 +2,28 @@ import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'reac
 import { Panel } from '@/components/ui/Panel'
 import { Button } from '@/components/ui/Button'
 import { api, type Quote, type SavedReport } from '@/lib/api'
-import { readQuote, subscribeQuoteBook } from '@/lib/quoteBook'
+import { publishQuotes, readQuote, subscribeQuoteBook } from '@/lib/quoteBook'
 import { delayAfterWatchlist } from '@/lib/deskBoot'
 import { fmtPct, fmtPx, pctClass, relativeTime } from '@/lib/format'
 import { modelMark } from '@/lib/localOllama'
 import { openReportWindow, openValuationWindow } from '@/lib/openWindows'
 import styles from './deskWidgets.module.css'
+
+/** Latest last for the local list. Batches, not one request per ticker. */
+async function refreshLocalPrices(tickers: string[]) {
+  const unique = [...new Set(tickers.map((tk) => tk.trim().toUpperCase()).filter(Boolean))]
+  for (let i = 0; i < unique.length; i += 80) {
+    const slice = unique.slice(i, i + 80)
+    try {
+      const book = await api<Record<string, { price?: number | null; pct_change?: number | null }>>(
+        `/api/quotes?tickers=${encodeURIComponent(slice.join(','))}`,
+      )
+      if (book && typeof book === 'object') publishQuotes(book)
+    } catch {
+      /* the cover price stays until a quote arrives */
+    }
+  }
+}
 
 function tsMs(v?: string | null): number {
   if (!v) return 0
@@ -128,6 +144,10 @@ export function SavedReports({
         throw new Error('Saved reports did not return a list')
       }
       setReports(list)
+      if (local) {
+        const names = list.map((row) => (row.ticker || '').toUpperCase()).filter(Boolean)
+        void refreshLocalPrices(names)
+      }
       const otherRows = Array.isArray(other) ? other : []
       if (local) {
         setFrontierTickers(new Set(otherRows.map((row) => (row.ticker || '').toUpperCase()).filter(Boolean)))
@@ -137,8 +157,9 @@ export function SavedReports({
         setFrontierTickers(covered)
         setLocalOnly(otherRows.filter((row) => row.ticker && !covered.has(row.ticker.toUpperCase())))
       }
-      // Day-% comes from the shared quote clock / list seed prices.
-      // Fan-out of 104 /api/quotes here used to pin the one uvicorn worker.
+      // Day-% comes from the shared quote clock. The local list asks for
+      // those prices in batches of 80. One quote per ticker used to pin
+      // the worker.
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Could not load reports')
     } finally {

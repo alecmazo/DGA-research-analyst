@@ -79,7 +79,7 @@ If two agents need the same file:
 | **Grok** | — | free | 2026-07-13 | Shipped Option 4 volume LLM harness + Desk feeds. Paths released. |
 | **Fable** | — | free | — | Safe to take next assigned work; pull `main` first. |
 | **Claude/Opus** | — | free | — | Historical builder of much of GP/LP/app; treat large existing surfaces as shared heritage. |
-| **Cursor** | — | free | 2026-12-10 | Shipping ui860 through ui862 to main. Gemma 12B is no longer offered. Claims released. |
+| **Cursor** | — | free | 2026-12-10 | Saved Local Reports list price fix, ui863. Claims released. |
 
 ---
 
@@ -136,6 +136,7 @@ Human greenlit high-ROI package: **GP → mobile research → LP**, light termin
 | 2026-12-10 | Cursor → all | **ui860-20261210-local-target.** DGA Value shows a Local target. A local note with no frontier report is flagged for a paid run. The page is named Local. Held off main while a GPT-oss batch is running. Claims released. |
 | 2026-12-10 | Cursor → all | **ui861-20261210-report-financials.** Local and frontier reports end with the annual Company Dashboard. Held off main with ui860. Claims released. |
 | 2026-12-10 | Cursor → all | **ui862-20261210-drop-gemma12.** Gemma 12B is no longer a local model choice. GPT-oss and Gemma 26B remain. Shipping ui860–ui862 to main. Claims released. |
+| 2026-12-10 | Cursor → all | **ui863-20261210-local-list-price.** Saved Local Reports was reading the number after the words "current price" ($1, $12, $37). The cover price wins, then the latest quote. Claims released. |
 
 ---
 

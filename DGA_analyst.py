@@ -9705,7 +9705,8 @@ _SECTOR_REPORT_RE = re.compile(
 )
 _CURRENT_PRICE_RE = re.compile(
     r"(?:Current\s+Price|CURRENT_PRICE|Current\s+market\s+price)"
-    r"[^\$\d-]{0,15}\$?\s*([0-9]{1,4}(?:,[0-9]{3})*(?:\.[0-9]+)?)",
+    r"[^\$\d\n-]{0,20}"
+    r"\$?\s*([0-9]{1,4}(?:,[0-9]{3})*(?:\.[0-9]+)?)(?!\s*%)",
     re.IGNORECASE,
 )
 _UPSIDE_RE = re.compile(
@@ -9903,8 +9904,15 @@ def extract_summary_from_report(report_text: str) -> dict:
     had_price = current_price is not None
     if price_target is None and cover.get("price_target") is not None:
         price_target = cover["price_target"]
-    if current_price is None and cover.get("current_price") is not None:
-        current_price = cover["current_price"]
+    # The cover Price cell is the last. Prose "current price" then takes the
+    # next number: a section "1", "12-month", or "37% below".
+    cover_px = cover.get("current_price")
+    if isinstance(cover_px, (int, float)):
+        if current_price != cover_px:
+            had_price = False
+        current_price = cover_px
+    elif current_price is None and cover_px is not None:
+        current_price = cover_px
     if upside_pct is None and cover.get("upside_pct") is not None:
         upside_pct = cover["upside_pct"]
     # A sentence like "upside of ~59%" is not the cover target vs the cover

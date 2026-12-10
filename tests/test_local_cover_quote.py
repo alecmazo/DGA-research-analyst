@@ -76,6 +76,39 @@ def test_a_stored_target_is_not_replaced():
     assert row["upside_pct"] == 53.8
 
 
+def test_prose_after_current_price_does_not_replace_the_cover_price():
+    from DGA_analyst import extract_summary_from_report
+    mrk = (
+        "# Cover\n"
+        "| Company | Ticker | Date | Price | Prev Close | Market Cap | Rating | 12-M Target | Upside | Thesis |\n"
+        "|---------|--------|------|-------|------------|------------|--------|-------------|--------|--------|\n"
+        "| Merck | MRK | 2026-12-10 | 139.47 | 141.91 | $343.8 Bn | Buy | $161.18 | 15.0 % | Upside over current price. |\n"
+        "\n"
+        "# Section 1 - Investment summary\n"
+        "We recommend a Buy.\n"
+    )
+    syk = (
+        "# Cover\n"
+        "| Company | Ticker | Price | Prev Close | 12-Month Price Target | Upside |\n"
+        "|---------|--------|-------|------------|-----------------------|--------|\n"
+        "| Stryker | SYK | 295.05 | 305.85 | $340.00 | 15.0% |\n"
+        "\n"
+        "Market data: Current price, market cap, 12-month target (Yahoo Finance)\n"
+    )
+    unh = (
+        "# Cover\n"
+        "| Company | Ticker | Price | Previous Close | 12-Month Price Target | Upside |\n"
+        "|---------|--------|-------|----------------|-----------------------|--------|\n"
+        "| UnitedHealth | UNH | $345.96 | $359.68 | $475.00 | 37.2% |\n"
+        "\n"
+        "Current price 37% below the consensus 12-month target.\n"
+        "| Bear | 20% |\n"
+    )
+    assert extract_summary_from_report(mrk)["current_price"] == 139.47
+    assert extract_summary_from_report(syk)["current_price"] == 295.05
+    assert extract_summary_from_report(unh)["current_price"] == 345.96
+
+
 def test_prose_upside_does_not_beat_the_cover_price():
     from DGA_analyst import local_note_prices
     md = (
