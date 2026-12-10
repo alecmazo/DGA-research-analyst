@@ -51,13 +51,20 @@ def test_compare_pack_keeps_targets_and_thesis_excerpts():
     assert len(pack["packet"]) < 8000
 
 
-def test_compare_card_sits_under_ask_and_lists_collapse():
+def test_compare_opens_wide_and_ask_sits_last():
     page = (ROOT / "web/gp-app/src/pages/LocalPage.tsx").read_text(encoding="utf-8")
     card = (ROOT / "web/gp-app/src/components/local/LocalCompare.tsx").read_text(encoding="utf-8")
+    windows = (ROOT / "web/gp-app/src/lib/openWindows.ts").read_text(encoding="utf-8")
+    app = (ROOT / "web/gp-app/src/App.tsx").read_text(encoding="utf-8")
     server = (ROOT / "api/server.py").read_text(encoding="utf-8")
-    assert page.index("<h2>Ask</h2>") < page.index("<LocalCompare")
     assert page.index("<LocalCompare") < page.index("Desk saved reports")
+    assert page.index("<h2>Portfolio recommendations</h2>") < page.index("<h2>Ask</h2>")
+    assert "GuruFocus watchlist" in page
+    assert "runCaret" in page
     assert "Explain differences" in card
+    assert "openCompareWindow" in card
     assert "/api/local/compare/" in card
     assert "ollamaChat" in card
+    assert "export function openCompareWindow" in windows
+    assert 'path="local-compare"' in app
     assert '@app.get("/api/local/compare/{ticker}")' in server

@@ -80,6 +80,10 @@ const LocalPortfolioPage = lazyExport(
   () => import('@/pages/LocalPortfolioPage'),
   'LocalPortfolioPage',
 )
+const LocalComparePage = lazyExport(
+  () => import('@/components/local/LocalCompare'),
+  'LocalComparePage',
+)
 const ResearchAnswerPage = lazyExport(
   () => import('@/pages/ResearchAnswerPage'),
   'ResearchAnswerPage',
@@ -350,6 +354,14 @@ export default function App() {
               }
             />
             <Route
+              path="local-compare"
+              element={
+                <LazyPage label="Compare">
+                  <LocalComparePage />
+                </LazyPage>
+              }
+            />
+            <Route
               path="research"
               element={
                 <LazyPage label="Research">
@@ -419,7 +431,7 @@ export default function App() {
               <Route
                 path="builder"
                 element={
-                  <LazyPage label="Boards">
+                  <LazyPage label="Watchlists">
                     <BuilderPage />
                   </LazyPage>
                 }

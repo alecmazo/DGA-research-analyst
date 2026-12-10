@@ -23,7 +23,7 @@ const RESEARCH: { to: string; label: string }[] = [
   { to: '/', label: 'Desk' },
   { to: '/financials', label: 'Financials' },
   { to: '/ideas', label: 'Ideas' },
-  { to: '/builder', label: 'Boards' },
+  { to: '/builder', label: 'Watchlists' },
   { to: '/gurus', label: 'Gurus' },
   { to: '/podcasts', label: 'Podcasts' },
   { to: '/transcripts', label: 'Transcripts' },

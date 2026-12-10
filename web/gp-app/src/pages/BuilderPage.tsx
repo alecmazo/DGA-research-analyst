@@ -461,7 +461,7 @@ export function BuilderPage() {
         },
       )
       setStatus(
-        `✓ Tracking board created with ${tickers.length} names (since-add %). Open Boards tab.`,
+        `✓ Tracking board created with ${tickers.length} names (since-add %). Open the Track boards tab.`,
       )
       if (d.lists) setLists(d.lists)
       else await loadLists()
@@ -645,10 +645,9 @@ export function BuilderPage() {
       <header className={page.hero}>
         <div>
           <p className={page.kicker}>Research · portfolio design</p>
-          <h1 className={page.h1}>Boards</h1>
+          <h1 className={page.h1}>Watchlists</h1>
           <p className={page.sub}>
-            Build high expected-value baskets from saved reports (15–20 names),
-            save high-conviction scenarios, and track them as boards over time.
+            GuruFocus watchlists, tracking boards, and baskets built from saved reports.
           </p>
         </div>
         <div className={page.heroActions}>
@@ -1039,12 +1038,12 @@ export function BuilderPage() {
         </>
         )
       ) : listsLoading ? (
-        <Spinner label="Loading boards…" />
+        <Spinner label="Loading watchlists…" />
       ) : (
         /* ── Boards tab ── */
         <div className={split.split}>
           <aside className={split.side}>
-            <Panel title="Boards" badge={lists.length} flush>
+            <Panel title="Track boards" badge={lists.length} flush>
               <div style={{ padding: 10 }}>
                 <Button size="sm" onClick={() => void seed()} disabled={busy}>
                   Seed sector boards

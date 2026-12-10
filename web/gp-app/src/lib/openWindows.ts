@@ -50,6 +50,19 @@ export function openCompsWindow(ticker: string) {
   )
 }
 
+/** Open the frontier-vs-local comparison in a wide window. */
+export function openCompareWindow(ticker: string, explain = false) {
+  const tk = ticker.trim().toUpperCase()
+  if (!tk) return
+  const q = new URLSearchParams({ ticker: tk })
+  if (explain) q.set('explain', '1')
+  popup(
+    `/gp/local-compare?${q.toString()}`,
+    `dga-compare-${tk}`,
+    'width=1180,height=900,menubar=no,toolbar=no,location=no,status=no',
+  )
+}
+
 /** Open a saved portfolio recommendation in its own window. */
 export function openPortfolioReport(id: string) {
   const reportId = id.trim()

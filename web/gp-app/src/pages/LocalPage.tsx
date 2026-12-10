@@ -72,6 +72,18 @@ type PortfolioReview = {
   created_at?: string
 }
 
+type GfSummary = {
+  id: string
+  name?: string
+  stock_count?: number
+  is_overview?: boolean
+}
+
+type GfStock = {
+  symbol: string
+  company?: string
+}
+
 export function LocalPage() {
   const [status, setStatus] = useState<Status | null>(null)
   const [ticker, setTicker] = useState('AAPL')
@@ -80,6 +92,14 @@ export function LocalPage() {
   const [stopping, setStopping] = useState(false)
   const [resumeHours, setResumeHours] = useState(DEFAULT_RESUME_HOURS)
   const [runOpen, setRunOpen] = useState(false)
+  const [gfOpen, setGfOpen] = useState(false)
+  const [gfLists, setGfLists] = useState<GfSummary[]>([])
+  const [gfListId, setGfListId] = useState('')
+  const [gfStocks, setGfStocks] = useState<GfStock[]>([])
+  const [gfLoading, setGfLoading] = useState(false)
+  const [gfErr, setGfErr] = useState<string | null>(null)
+  const [gfQuery, setGfQuery] = useState('')
+  const [gfChecked, setGfChecked] = useState<string[]>([])
   const stopDesk = useRef(false)
   const [progress, setProgress] = useState('')
   const [runErr, setRunErr] = useState<string | null>(null)
@@ -116,6 +136,42 @@ export function LocalPage() {
     setResumeHours(hours)
     writeResumeHours(hours, window.localStorage)
   }
+
+  useEffect(() => {
+    if (!gfOpen || !gfListId) return
+    let alive = true
+    setGfLoading(true)
+    setGfErr(null)
+    setGfQuery('')
+    setGfChecked([])
+    void api<{ list?: { stocks?: { symbol?: string; company?: string }[] } }>(
+      `/api/v2/builder/gurufocus/${encodeURIComponent(gfListId)}`,
+    )
+      .then((data) => {
+        if (!alive) return
+        const seen = new Set<string>()
+        const stocks: GfStock[] = []
+        for (const row of data.list?.stocks || []) {
+          const symbol = (row.symbol || '').trim().toUpperCase()
+          if (!symbol || seen.has(symbol)) continue
+          seen.add(symbol)
+          stocks.push({ symbol, company: row.company })
+        }
+        stocks.sort((a, b) => a.symbol.localeCompare(b.symbol))
+        setGfStocks(stocks)
+      })
+      .catch((e) => {
+        if (!alive) return
+        setGfStocks([])
+        setGfErr(e instanceof Error ? e.message : 'Could not load that watchlist')
+      })
+      .finally(() => {
+        if (alive) setGfLoading(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [gfOpen, gfListId])
 
   const loadStatus = useCallback(() => {
     void Promise.all([
@@ -516,6 +572,63 @@ export function LocalPage() {
     }
   }
 
+  const openGuruFocus = async () => {
+    setRunOpen(false)
+    setGfOpen(true)
+    setGfErr(null)
+    if (gfLists.length) return
+    setGfLoading(true)
+    try {
+      const data = await api<{ lists?: GfSummary[] }>('/api/v2/builder/gurufocus')
+      const lists = Array.isArray(data.lists) ? data.lists : []
+      setGfLists(lists)
+      const first = lists.find((row) => !row.is_overview) || lists[0]
+      if (first) setGfListId(first.id)
+      else {
+        setGfErr('No GuruFocus watchlists are on the desk.')
+        setGfLoading(false)
+      }
+    } catch (e) {
+      setGfErr(e instanceof Error ? e.message : 'Could not load the GuruFocus watchlists')
+      setGfLoading(false)
+    }
+  }
+
+  const runGuruFocus = async (tickers: string[]) => {
+    if (running) return
+    const unique = [...new Set(tickers.map((tk) => tk.trim().toUpperCase()).filter(Boolean))]
+    if (!unique.length) {
+      setRunErr('Choose at least one company.')
+      return
+    }
+    const models = researchModelList()
+    const modelNames = models.map((model) => shortModelLabel(model)).join(', ')
+    const listName = gfLists.find((row) => row.id === gfListId)?.name || 'that watchlist'
+    const every = unique.length === gfStocks.length
+    const scope = every
+      ? `every company in ${listName}`
+      : `${unique.length} selected ${unique.length === 1 ? 'company' : 'companies'} from ${listName}`
+    const go = window.confirm(
+      `Run ${modelNames} on ${scope} (${unique.length} ${unique.length === 1 ? 'company' : 'companies'}), one company at a time? Each company finishes before the next starts.`,
+    )
+    if (!go) return
+    setRunning(true)
+    setBatching(true)
+    setStopping(false)
+    stopDesk.current = false
+    setRunErr(null)
+    setDoneTicker(null)
+    setProgress('')
+    try {
+      await runTickerQueue(unique.map((tk) => ({ tk, models })))
+    } finally {
+      setRunning(false)
+      setBatching(false)
+      setStopping(false)
+      stopDesk.current = false
+    }
+  }
+
   const reviewBook = async () => {
     if (!book) return
     const model = bookModel.picked[0] || LOCAL_MODEL
@@ -555,6 +668,15 @@ export function LocalPage() {
       setReviewing(false)
     }
   }
+
+  const gfNeedle = gfQuery.trim().toUpperCase()
+  const gfVisible = gfNeedle
+    ? gfStocks.filter(
+        (row) =>
+          row.symbol.includes(gfNeedle) || (row.company || '').toUpperCase().includes(gfNeedle),
+      )
+    : gfStocks
+  const gfListName = gfLists.find((row) => row.id === gfListId)?.name || 'Watchlist'
 
   return (
     <div className={page.page}>
@@ -674,7 +796,10 @@ export function LocalPage() {
               open={runOpen}
               onToggle={(e) => setRunOpen((e.currentTarget as HTMLDetailsElement).open)}
             >
-              <summary>Run</summary>
+              <summary aria-haspopup="menu">
+                Run
+                <span className={styles.runCaret} aria-hidden="true" />
+              </summary>
               <div className={styles.runList} role="menu" aria-label="Research runs">
                 <button
                   type="button"
@@ -709,10 +834,106 @@ export function LocalPage() {
                 >
                   Resume desk reports
                 </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={!online || running || stopping}
+                  onClick={() => void openGuruFocus()}
+                >
+                  GuruFocus watchlist
+                </button>
               </div>
             </details>
           )}
         </div>
+        {gfOpen && (
+          <div className={styles.gfPick}>
+            <div className={styles.row}>
+              <strong>GuruFocus watchlists</strong>
+              <Button size="sm" onClick={() => setGfOpen(false)}>
+                Close
+              </Button>
+            </div>
+            <select
+              aria-label="GuruFocus watchlist"
+              value={gfListId}
+              disabled={gfLoading || running}
+              onChange={(e) => setGfListId(e.target.value)}
+            >
+              {gfLists.length === 0 && <option value="">Loading watchlists…</option>}
+              {gfLists.map((row) => (
+                <option key={row.id} value={row.id}>
+                  {row.name || 'Watchlist'}
+                  {row.stock_count != null ? ` · ${row.stock_count}` : ''}
+                </option>
+              ))}
+            </select>
+            <input
+              className={styles.gfSearch}
+              value={gfQuery}
+              aria-label="Find a company"
+              placeholder="Find a ticker or company"
+              onChange={(e) => setGfQuery(e.target.value)}
+            />
+            <div className={styles.gfStocks}>
+              {gfVisible.length === 0 && (
+                <p className={styles.meta}>{gfLoading ? 'Loading companies…' : 'No companies match.'}</p>
+              )}
+              {gfVisible.map((row) => (
+                <label key={row.symbol}>
+                  <input
+                    type="checkbox"
+                    checked={gfChecked.includes(row.symbol)}
+                    disabled={running}
+                    onChange={() =>
+                      setGfChecked((prev) =>
+                        prev.includes(row.symbol)
+                          ? prev.filter((symbol) => symbol !== row.symbol)
+                          : [...prev, row.symbol],
+                      )
+                    }
+                  />
+                  <strong>{row.symbol}</strong>
+                  <span>{row.company || ''}</span>
+                </label>
+              ))}
+            </div>
+            <div className={styles.row}>
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={!online || running || gfLoading || gfStocks.length === 0}
+                onClick={() => void runGuruFocus(gfStocks.map((row) => row.symbol))}
+              >
+                {`Run this watchlist (${gfStocks.length})`}
+              </Button>
+              <Button
+                size="sm"
+                disabled={!online || running || gfChecked.length === 0}
+                onClick={() => void runGuruFocus(gfChecked)}
+              >
+                {`Run selected (${gfChecked.length})`}
+              </Button>
+              <Button
+                size="sm"
+                disabled={running || gfVisible.length === 0}
+                onClick={() =>
+                  setGfChecked((prev) => [...new Set([...prev, ...gfVisible.map((row) => row.symbol)])])
+                }
+              >
+                Select visible
+              </Button>
+              <Button size="sm" disabled={running || gfChecked.length === 0} onClick={() => setGfChecked([])}>
+                Clear
+              </Button>
+            </div>
+            <p className={styles.meta}>
+              {gfListName} runs one company at a time on the models picked above. Select visible checks the
+              companies in the filter. Run selected runs only the checks.
+            </p>
+            {gfErr && <p className={styles.warn}>{gfErr}</p>}
+          </div>
+        )}
         <p className={styles.meta}>
           Run desk reports uses the companies on the desk saved-reports list, one company at a time.
           Resume desk reports skips a local note newer than the cutoff and continues with the rest.
@@ -726,46 +947,6 @@ export function LocalPage() {
         )}
       </section>
 
-      <section className={`${styles.card} ${styles.tight}`}>
-        <h2>Ask</h2>
-        <LocalModelPick
-          compact
-          choices={askModel.choices}
-          picked={askModel.picked}
-          disabled={asking}
-          onToggle={askModel.toggle}
-        />
-        <textarea
-          value={question}
-          onChange={(e) => setQuestion(e.target.value)}
-          rows={2}
-          placeholder="What changed recently at AAPL, and do the stored financials support it?"
-          disabled={asking}
-        />
-        <div className={styles.row}>
-          <Button size="sm" variant="primary" disabled={asking || !online || !question.trim()} onClick={() => void askQuestion()}>
-            {asking ? 'Thinking…' : 'Ask'}
-          </Button>
-        </div>
-      </section>
-      {(asking || ask || draft) && (
-        <section className={styles.note} aria-live="polite">
-          {asked && <div className={styles.noteQ}>{asked}</div>}
-          {askStatus && <p className={styles.meta}>{askStatus}</p>}
-          {ask?.error && <p className={styles.warn}>{ask.error}</p>}
-          {ask?.steps && ask.steps.length > 0 && (
-            <p className={styles.meta}>
-              Looked up {ask.steps.map((s) => s.tool).filter(Boolean).join(', ')}
-            </p>
-          )}
-          {(draft || ask?.answer) && (
-            <article
-              className={styles.noteBody}
-              dangerouslySetInnerHTML={{ __html: renderMd(draft || ask?.answer || '') }}
-            />
-          )}
-        </section>
-      )}
       <LocalCompare
         ticker={ticker}
         online={online}
@@ -864,6 +1045,47 @@ export function LocalPage() {
           )}
         </section>
       </div>
+
+      <section className={`${styles.card} ${styles.tight}`}>
+        <h2>Ask</h2>
+        <LocalModelPick
+          compact
+          choices={askModel.choices}
+          picked={askModel.picked}
+          disabled={asking}
+          onToggle={askModel.toggle}
+        />
+        <textarea
+          value={question}
+          onChange={(e) => setQuestion(e.target.value)}
+          rows={2}
+          placeholder="What changed recently at AAPL, and do the stored financials support it?"
+          disabled={asking}
+        />
+        <div className={styles.row}>
+          <Button size="sm" variant="primary" disabled={asking || !online || !question.trim()} onClick={() => void askQuestion()}>
+            {asking ? 'Thinking…' : 'Ask'}
+          </Button>
+        </div>
+      </section>
+      {(asking || ask || draft) && (
+        <section className={styles.note} aria-live="polite">
+          {asked && <div className={styles.noteQ}>{asked}</div>}
+          {askStatus && <p className={styles.meta}>{askStatus}</p>}
+          {ask?.error && <p className={styles.warn}>{ask.error}</p>}
+          {ask?.steps && ask.steps.length > 0 && (
+            <p className={styles.meta}>
+              Looked up {ask.steps.map((s) => s.tool).filter(Boolean).join(', ')}
+            </p>
+          )}
+          {(draft || ask?.answer) && (
+            <article
+              className={styles.noteBody}
+              dangerouslySetInnerHTML={{ __html: renderMd(draft || ask?.answer || '') }}
+            />
+          )}
+        </section>
+      )}
     </div>
   )
 }

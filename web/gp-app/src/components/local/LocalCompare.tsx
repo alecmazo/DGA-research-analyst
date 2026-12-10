@@ -1,9 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { api } from '@/lib/api'
 import { fmtPct, fmtPx, relativeTime } from '@/lib/format'
 import { renderMd } from '@/lib/md'
-import { ollamaChat, shortModelLabel } from '@/lib/localOllama'
-import { openReportWindow } from '@/lib/openWindows'
+import {
+  LOCAL_MODEL,
+  LOCAL_PICK_KEYS,
+  ollamaChat,
+  ollamaStatus,
+  shortModelLabel,
+} from '@/lib/localOllama'
+import { openCompareWindow, openReportWindow } from '@/lib/openWindows'
+import { LocalModelPick, useLocalModelChoice } from '@/components/local/LocalModelPick'
 import { Button } from '@/components/ui/Button'
 import styles from '@/pages/LocalPage.module.css'
 
@@ -71,11 +79,13 @@ function Column({
   rows,
   ticker,
   provider,
+  wide,
 }: {
   title: string
   rows: Side[]
   ticker: string
   provider: 'frontier' | 'local'
+  wide?: boolean
 }) {
   return (
     <div className={styles.compCol}>
@@ -95,7 +105,9 @@ function Column({
             {row.rating || '—'} · {money(row.price_target)} · {fmtPct(row.upside_pct, 1)}
             {row.generated_at ? ` · ${relativeTime(row.generated_at)}` : ''}
           </span>
-          {row.thesis && <span className={styles.compThesis}>{row.thesis}</span>}
+          {row.thesis && (
+            <span className={wide ? styles.compThesisWide : styles.compThesis}>{row.thesis}</span>
+          )}
         </button>
       ))}
     </div>
@@ -106,10 +118,14 @@ export function LocalCompare({
   ticker,
   online,
   model,
+  standalone = false,
+  startExplain = false,
 }: {
   ticker: string
   online: boolean
   model: string
+  standalone?: boolean
+  startExplain?: boolean
 }) {
   const [tk, setTk] = useState(ticker)
   const [pack, setPack] = useState<Pack | null>(null)
@@ -119,15 +135,14 @@ export function LocalCompare({
   const [explainErr, setExplainErr] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const [answer, setAnswer] = useState('')
+  const [wantExplain, setWantExplain] = useState(startExplain)
+  const explainStarted = useRef(false)
 
   useEffect(() => {
     setTk(ticker)
   }, [ticker])
 
-  const show = async () => {
-    const next = tk.trim().toUpperCase()
-    if (!next) return
-    setTk(next)
+  const load = useCallback(async (next: string) => {
     setLoading(true)
     setErr(null)
     setAnswer('')
@@ -142,9 +157,15 @@ export function LocalCompare({
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
-  const explain = async () => {
+  useEffect(() => {
+    if (!standalone) return
+    const next = ticker.trim().toUpperCase()
+    if (next) void load(next)
+  }, [standalone, ticker, load])
+
+  const explain = useCallback(async () => {
     if (!pack?.packet || explaining) return
     setExplaining(true)
     setExplainErr(null)
@@ -166,16 +187,56 @@ export function LocalCompare({
     } finally {
       setExplaining(false)
     }
+  }, [explaining, model, pack])
+
+  useEffect(() => {
+    if (!wantExplain || !online || !pack?.packet || explaining) return
+    if (pack.ticker !== tk.trim().toUpperCase()) return
+    if (explainStarted.current) return
+    explainStarted.current = true
+    setWantExplain(false)
+    void explain()
+  }, [wantExplain, online, pack, tk, explaining, explain])
+
+  const show = () => {
+    const next = tk.trim().toUpperCase()
+    if (!next) return
+    setTk(next)
+    if (!standalone) {
+      openCompareWindow(next, false)
+      return
+    }
+    setWantExplain(false)
+    void load(next)
+  }
+
+  const explainClick = () => {
+    const next = tk.trim().toUpperCase()
+    if (!next) return
+    setTk(next)
+    if (!standalone) {
+      openCompareWindow(next, true)
+      return
+    }
+    explainStarted.current = false
+    if (pack?.ticker === next && pack.packet) {
+      void explain()
+      return
+    }
+    setWantExplain(true)
+    void load(next)
   }
 
   const gap = pack ? spreadLine(pack) : ''
 
   return (
-    <section className={`${styles.card} ${styles.tight}`}>
+    <section className={`${styles.card} ${standalone ? '' : styles.tight} ${standalone ? styles.compWide : ''}`}>
       <h2>Compare</h2>
       <p>
-        Frontier notes and local notes for one company. The target and the thesis sit side by side.
-        Explain differences asks {shortModelLabel(model)}, on this Mac, to read those excerpts and name the gaps.
+        Frontier notes and local notes for one company.
+        {standalone
+          ? ` Explain differences asks ${shortModelLabel(model)}, on this Mac, to name the gaps.`
+          : ' Show targets and Explain differences open in a wider window.'}
       </p>
       <div className={styles.row}>
         <input
@@ -183,37 +244,74 @@ export function LocalCompare({
           aria-label="Compare ticker"
           onChange={(e) => setTk(e.target.value.toUpperCase())}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') void show()
+            if (e.key === 'Enter') show()
           }}
         />
-        <Button size="sm" variant="primary" disabled={loading || !tk.trim()} onClick={() => void show()}>
+        <Button size="sm" variant="primary" disabled={loading || !tk.trim()} onClick={show}>
           {loading ? 'Loading…' : 'Show targets'}
         </Button>
         <Button
           size="sm"
-          disabled={!online || explaining || loading || !pack?.packet}
-          onClick={() => void explain()}
+          disabled={!online || explaining || loading || !tk.trim()}
+          onClick={explainClick}
         >
           {explaining ? 'Reading the notes…' : 'Explain differences'}
         </Button>
       </div>
       {err && <p className={styles.warn}>{err}</p>}
-      {pack && (
+      {standalone && pack && (
         <>
           {gap && <p className={styles.meta}>{gap}</p>}
           <div className={styles.comp}>
-            <Column title="Frontier" rows={pack.frontier} ticker={pack.ticker} provider="frontier" />
-            <Column title="Local" rows={pack.local} ticker={pack.ticker} provider="local" />
+            <Column title="Frontier" rows={pack.frontier} ticker={pack.ticker} provider="frontier" wide />
+            <Column title="Local" rows={pack.local} ticker={pack.ticker} provider="local" wide />
           </div>
         </>
       )}
-      {explainErr && <p className={styles.warn}>{explainErr}</p>}
-      {(draft || answer) && (
+      {standalone && explainErr && <p className={styles.warn}>{explainErr}</p>}
+      {standalone && (draft || answer) && (
         <article
           className={styles.noteBody}
           dangerouslySetInnerHTML={{ __html: renderMd(draft || answer) }}
         />
       )}
     </section>
+  )
+}
+
+export function LocalComparePage() {
+  const [params] = useSearchParams()
+  const model = useLocalModelChoice(LOCAL_PICK_KEYS.ask)
+  const [online, setOnline] = useState(false)
+  const ticker = params.get('ticker') || ''
+
+  useEffect(() => {
+    const tk = ticker.trim().toUpperCase()
+    document.title = tk ? `${tk} compare · DGA` : 'Compare · DGA'
+  }, [ticker])
+
+  useEffect(() => {
+    void ollamaStatus().then((s) => setOnline(Boolean(s.ok)))
+  }, [])
+
+  return (
+    <div className={styles.compPage}>
+      <div className={styles.compModel}>
+        <LocalModelPick
+          compact
+          label="Model"
+          choices={model.choices}
+          picked={model.picked}
+          onToggle={model.toggle}
+        />
+      </div>
+      <LocalCompare
+        ticker={ticker}
+        online={online}
+        model={model.picked[0] || LOCAL_MODEL}
+        standalone
+        startExplain={params.get('explain') === '1'}
+      />
+    </div>
   )
 }

@@ -376,7 +376,7 @@ export const FLOW_ROOT: FlowNode = {
         },
       ],
     },
-    { id: 'builder', label: 'Boards', hint: 'Lists and scenarios.', to: '/builder' },
+    { id: 'builder', label: 'Watchlists', hint: 'GuruFocus watchlists, tracking boards, and scenarios.', to: '/builder' },
     { id: 'gurus', label: 'Gurus', hint: 'Guru filings.', to: '/gurus' },
     { id: 'podcasts', label: 'Podcasts', hint: 'Scripts, episodes, and votes.', to: '/podcasts' },
     {

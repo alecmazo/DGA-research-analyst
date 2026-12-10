@@ -184,8 +184,8 @@ def test_nav_groups_research_book_more():
     assert "createPortal" in top
     research, rest = top.split("const BOOK", 1)
     book, more = rest.split("const MORE", 1)
-    assert "label: 'Boards'" in research
-    assert "label: 'Watchlists'" not in research
+    assert "label: 'Watchlists'" in research
+    assert "label: 'Boards'" not in research
     assert "label: 'Builder'" not in research
     assert "{ to: '/podcasts'" in research
     assert "{ to: '/transcripts'" in research
