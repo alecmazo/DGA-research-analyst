@@ -19,7 +19,7 @@ def _host_root(base_url: str) -> str:
 def complete_refresh(system: str, user: str, *, num_ctx: int = 8192) -> str:
     """One JSON completion at temperature 0. Raises LocalLlmError. No paid fallback.
 
-    Uses LOCAL_LLM_FAST_MODEL (default gemma4:12b) for structured extraction.
+    Uses LOCAL_LLM_FAST_MODEL (default gpt-oss-20b-finance) for structured extraction.
     """
     cfg = local_settings()
     if not cfg["enabled"]:

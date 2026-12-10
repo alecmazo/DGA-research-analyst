@@ -277,7 +277,7 @@ export function LocalBook({ online }: { online: boolean }) {
       <h2>Local 10</h2>
       <p>
         {why ||
-          'Gemma 26B is the model for this card. It compares names, weights, and a 12-month path. GPT-oss writes a single equity note better. Gemma 12B is the faster screen when 26B is not installed.'}
+          'Gemma 26B is the model for this card. It compares names, weights, and a 12-month path. GPT-oss writes a single equity note better.'}
       </p>
       <p>
         Each run reads the saved local notes six at a time, refreshes the prices, and writes the

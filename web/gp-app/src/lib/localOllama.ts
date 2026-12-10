@@ -5,7 +5,13 @@ import { trackLoad } from './loadFlow'
 export const OLLAMA_HOST = 'http://127.0.0.1:11434'
 export const OLLAMA_DESK = 'http://127.0.0.1:8766'
 export const LOCAL_MODEL = 'gpt-oss-20b-finance'
-export const LOCAL_MODEL_CHOICES = ['gpt-oss-20b-finance', 'gemma4:26b', 'gemma4:12b']
+export const LOCAL_MODEL_CHOICES = ['gpt-oss-20b-finance', 'gemma4:26b']
+
+/** Gemma 12B is no longer offered. Old notes written by it still open. */
+export function isOfferedLocalModel(name: string): boolean {
+  const m = (name || '').toLowerCase()
+  return !(m.includes('gemma') && m.includes('12b'))
+}
 const MODEL_KEY = 'dga.local.model'
 const MODEL_LIST_KEY = 'dga.local.models'
 
@@ -253,7 +259,7 @@ export async function listInstalledModels(): Promise<string[]> {
   const names: string[] = []
   for (const row of data.models || []) {
     const name = (row.name || '').trim()
-    if (!name || seen.has(name)) continue
+    if (!name || seen.has(name) || !isOfferedLocalModel(name)) continue
     seen.add(name)
     names.push(name)
   }

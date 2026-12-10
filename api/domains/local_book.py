@@ -14,8 +14,7 @@ SUGGESTED_MODEL = "gemma4:26b"
 SUGGESTED_WHY = (
     "Gemma 26B is the model for this card. The job is ten names, weights, "
     "risk against reward, and a 12-month path. It holds that comparison in one answer. "
-    "GPT-oss writes a single equity note better. Gemma 12B is the faster screen when "
-    "26B is not installed. Each pass reads six saved notes, then the book is written "
+    "GPT-oss writes a single equity note better. Each pass reads six saved notes, then the book is written "
     "from the short list and today's prices."
 )
 

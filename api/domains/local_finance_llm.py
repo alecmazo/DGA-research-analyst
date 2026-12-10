@@ -196,8 +196,8 @@ def local_munger_user(note: str) -> str:
 
 
 DEFAULT_LOCAL_MODEL = "gpt-oss-20b-finance"
-DEFAULT_LOCAL_MODELS = "gpt-oss-20b-finance,gemma4:26b,gemma4:12b"
-DEFAULT_FAST_MODEL = "gemma4:12b"
+DEFAULT_LOCAL_MODELS = "gpt-oss-20b-finance,gemma4:26b"
+DEFAULT_FAST_MODEL = "gpt-oss-20b-finance"
 DEFAULT_EMBED_PROVIDER = "openai"
 DEFAULT_EMBED_MODEL = "text-embedding-3-small"
 
@@ -211,13 +211,19 @@ def local_enabled() -> bool:
     return _env("LOCAL_LLM_ENABLED", "true").lower() not in ("0", "false", "no", "off")
 
 
+def _dropped_local_model(name: str) -> bool:
+    """Gemma 12B is retired. A stored env list cannot put it back."""
+    m = (name or "").lower()
+    return "gemma" in m and "12b" in m
+
+
 def local_model_list() -> list[str]:
     """Configured selectable local chat models (LOCAL_LLM_MODELS)."""
     raw = _env("LOCAL_LLM_MODELS", DEFAULT_LOCAL_MODELS)
     out: list[str] = []
     for part in raw.split(","):
         name = part.strip()
-        if name and name not in out:
+        if name and name not in out and not _dropped_local_model(name):
             out.append(name)
     if DEFAULT_LOCAL_MODEL not in out:
         out.insert(0, DEFAULT_LOCAL_MODEL)

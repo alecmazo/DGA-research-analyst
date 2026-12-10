@@ -25,7 +25,7 @@ CHAT_MODELS = [
     m.strip()
     for m in os.environ.get(
         "LLM_AB_CHAT_MODELS",
-        "gpt-oss-20b-finance,gemma4:26b,gemma4:12b",
+        "gpt-oss-20b-finance,gemma4:26b",
     ).split(",")
     if m.strip()
 ]

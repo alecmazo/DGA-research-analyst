@@ -148,19 +148,20 @@ class LocalModelHelpersTests(unittest.TestCase):
     def test_local_model_list_and_resolve(self):
         self.assertIn("gpt-oss-20b-finance", local_model_list())
         self.assertEqual(local_model(), "gpt-oss-20b-finance")
-        self.assertEqual(local_model("gemma4:12b"), "gemma4:12b")
+        self.assertEqual(local_model("gemma4:12b"), "gpt-oss-20b-finance")
         self.assertEqual(local_model("gemma4:26b"), "gemma4:26b")
         self.assertEqual(local_model("not-a-real-model"), "gpt-oss-20b-finance")
         self.assertEqual(local_model(""), "gpt-oss-20b-finance")
         self.assertEqual(local_model(None), "gpt-oss-20b-finance")
-        self.assertEqual(local_fast_model(), "gemma4:12b")
+        self.assertEqual(local_fast_model(), "gpt-oss-20b-finance")
+        self.assertNotIn("gemma4:12b", local_model_list())
 
     def test_catalog_lists_allowlist_and_ping(self):
         with patch("api.domains.local_finance_llm.urllib.request.urlopen", side_effect=OSError("down")):
             offline = llm_model_catalog(timeout=0.2)
         self.assertEqual(offline["default"], "gpt-oss-20b-finance")
         self.assertIn("gemma4:26b", offline["models"])
-        self.assertIn("gemma4:12b", offline["models"])
+        self.assertNotIn("gemma4:12b", offline["models"])
         self.assertFalse(offline["reachable"])
 
         class _Resp:

@@ -50,19 +50,6 @@ const ROWS: GuideRow[] = [
     use: 'Public general tests sit near GPT-oss. On this desk the notes read a step behind.',
   },
   {
-    name: 'Gemma 4 12B',
-    pull: 'already installed',
-    onMac: (names) => names.some((name) => {
-      const model = name.toLowerCase()
-      return model.includes('gemma') && model.includes('12b')
-    }),
-    note: 5,
-    figures: 6,
-    speed: 8,
-    memory: 9,
-    use: 'Faster and thinner. Not the model for a full local report.',
-  },
-  {
     name: 'Qwen3.6 35B-A3B',
     pull: 'ollama pull qwen3.6:35b-a3b',
     onMac: (names) => has(names, 'qwen3.6'),

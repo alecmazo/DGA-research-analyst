@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '@/lib/api'
 import {
+  isOfferedLocalModel,
   LOCAL_MODEL,
   LOCAL_MODEL_CHOICES,
   modelPicks,
@@ -15,7 +16,7 @@ function localModelChoices(): Promise<string[]> {
   if (!catalogOnce) {
     catalogOnce = api<{ models?: string[] }>('/api/llm/models')
       .then((data) => {
-        const list = (data.models || []).map((m) => m.trim()).filter(Boolean)
+        const list = (data.models || []).map((m) => m.trim()).filter((m) => m && isOfferedLocalModel(m))
         return list.length ? list : LOCAL_MODEL_CHOICES
       })
       .catch(() => LOCAL_MODEL_CHOICES)
@@ -78,18 +79,13 @@ const ASK_GUIDE: { match: string; label: string; use: string }[] = [
     label: 'Gemma 26b',
     use: 'A longer answer: narrative, how a thesis fits, DCF drivers, or a portfolio review in prose.',
   },
-  {
-    match: '12b',
-    label: 'Gemma 12b',
-    use: 'A fast first pass: what changed, a short summary, one holding. It starts sooner than 26b.',
-  },
 ]
 
 const ASK_TASKS: { task: string; pick: string }[] = [
-  { task: 'Narrative', pick: 'Gemma 26b. Gemma 12b if you want the shorter, faster read.' },
-  { task: 'DCF', pick: 'Gemma 26b for the drivers and the story of the model. Do the multiplication yourself. On 19 Oct 2026 all three failed almost every spread calculation.' },
+  { task: 'Narrative', pick: 'Gemma 26b.' },
+  { task: 'DCF', pick: 'Gemma 26b for the drivers and the story of the model. Do the multiplication yourself. On 19 Oct 2026 the local models failed almost every spread calculation.' },
   { task: 'Reasoning', pick: 'Gemma 26b. It is the one with room to hold a longer argument.' },
-  { task: 'Portfolio review', pick: 'Gemma 26b for the write-up. Gemma 12b for a quick pass on one name. The Portfolio card on this page already has the holdings in the prompt.' },
+  { task: 'Portfolio review', pick: 'Gemma 26b for the write-up. The Portfolio card on this page already has the holdings in the prompt.' },
   { task: 'A term or a single figure', pick: 'GPT-oss.' },
 ]
 

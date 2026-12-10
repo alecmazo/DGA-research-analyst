@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '@/lib/api'
 import {
+  isOfferedLocalModel,
   LOCAL_MODEL_CHOICES,
   ollamaReachable,
   shortModelLabel,
@@ -50,7 +51,7 @@ export function useWriterModel() {
       }
       try {
         const data = await api<{ models?: string[] }>('/api/llm/models')
-        const list = (data.models || []).map((m) => m.trim()).filter(Boolean)
+        const list = (data.models || []).map((m) => m.trim()).filter((m) => m && isOfferedLocalModel(m))
         if (alive) setLocalModels(list.length ? list : [...LOCAL_MODEL_CHOICES])
       } catch {
         if (alive) setLocalModels([...LOCAL_MODEL_CHOICES])

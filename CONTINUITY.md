@@ -438,6 +438,7 @@ same repo is worked on the Mac mini at home, a laptop, and Railway deploys.
 | **Track boards run** | **`ui859-20261210-track-boards`** | On this Mac, Run can also open a track board and run every company in it, or the companies checked in that board. |
 | **Local target** | **`ui860-20261210-local-target`** | The DGA Value card adds a Local target from the saved local note. A local note with no frontier report is flagged on the local card and on the desk. The local page is named Local and scores the open models. |
 | **Report financials** | **`ui861-20261210-report-financials`** | Every local and frontier report ends with the annual Company Dashboard from Financials, using the same charts. |
+| **Drop Gemma 12B** | **`ui862-20261210-drop-gemma12`** | Gemma 12B is no longer a local model choice. GPT-oss and Gemma 26B remain. |
 | **Railway Pro** | (hosting, no build bump) | Workspace is Pro as of 2026-10-22, upgraded from Hobby. Single-process start and malloc trim stay. |
 | **Mobile Markets news** | phone OTA `mobile-ui32-markets-news-20261015` (no WEB_BUILD_VERSION bump) | Earnings and Market Wire moved from Research to Markets. Daily Brief removed from Markets. Market Pulse is GET /api/market/pulse (Yahoo/Google RSS, no LLM), ranked by |day %|. Desktop unchanged. |
 | **Mobile podcasts** | phone OTA `mobile-ui33-podcast-shows-20261026` (no WEB_BUILD_VERSION bump) | The phone player has DGA HiTech and Systems Over Goals Daily. Each episode plays its own file. Daily rows show the episode title. |
@@ -638,7 +639,7 @@ On This Mac, the card under Compare builds a ten-name book from saved local note
 - `GET /api/local/book` returns one short card per saved local note. The price is the live quote when the desk has one, and the upside is recomputed against that price. The full note stays on the server.
 - The browser screens six cards at a time (`num_ctx` 8192). Gemma’s thinking is off for that screen and for the book. The book is three short writes: weights, why these names now, then the 12-month path. Each write uses `num_ctx` 8192.
 - If Gemma leaves `content` empty, or writes only a short apology there, the thinking text is the answer. A heading buried under a short preamble is what gets saved.
-- Gemma 26B is the suggested model. GPT-oss remains the better writer of a single equity note. Gemma 12B is the faster screen when 26B is not installed.
+- Gemma 26B is the suggested model. GPT-oss remains the better writer of a single equity note. Gemma 12B is no longer offered.
 - A finished book is saved as portfolio `Local 10` and opens from the card. If a later pass fails, the sections already written are still saved.
 
 ### Report history (ui381)
@@ -648,4 +649,4 @@ On This Mac, the card under Compare builds a ten-name book from saved local note
 - UI: Saved Reports `vN` / Δ pills; report modal delta banner + thesis timeline; Financials Value Rank spark from `ticker_metric_snapshots`.
 - APIs: `GET /api/report/{ticker}/history`, `GET /api/report/{ticker}/version/{id}`.
 
-*Last updated: 2026-12-10 · Agent: Cursor · Built: `ui861-20261210-report-financials` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui862-YYYYMMDD-slug`*
+*Last updated: 2026-12-10 · Agent: Cursor · Built: `ui862-20261210-drop-gemma12` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui863-YYYYMMDD-slug`*
