@@ -363,10 +363,14 @@ def render_report(
     if scrub_engine_names:
         markdown_text = (
             (markdown_text or "")
-            .replace("Claude", "Laudia")
-            .replace("CLAUDE", "LAUDIA")
-            .replace("Grok", "Rock")
-            .replace("GROK", "ROCK")
+            .replace("Laudia", "DGA-C")
+            .replace("LAUDIA", "DGA-C")
+            .replace("Claude", "DGA-C")
+            .replace("CLAUDE", "DGA-C")
+            .replace("Rock", "DGA-G")
+            .replace("ROCK", "DGA-G")
+            .replace("Grok", "DGA-G")
+            .replace("GROK", "DGA-G")
         )
     else:
         markdown_text = markdown_text or ""

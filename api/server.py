@@ -7626,7 +7626,7 @@ def _run_analysis_both(job_id: str, ticker: str, generate_gamma: bool) -> None:
         result_g = analyst.analyze_ticker(
             ticker,
             system_prompt=analyst.load_system_prompt(),
-            generate_gamma=generate_gamma,
+            generate_gamma=False,
             verbose=False,
             on_progress=lambda s,p,l: _phase(s, p * 0.5, f"Grok: {l}"),
             llm_provider="grok",
@@ -7659,7 +7659,7 @@ def _run_analysis_both(job_id: str, ticker: str, generate_gamma: bool) -> None:
         result_c = analyst.analyze_ticker(
             ticker,
             system_prompt=analyst.load_system_prompt(),
-            generate_gamma=False,           # Gamma only on Grok side
+            generate_gamma=generate_gamma,  # Deck is the Claude note
             verbose=False,
             on_progress=lambda s,p,l: _phase(s, 0.5 + p * 0.5, f"Claude: {l}"),
             llm_provider="claude",
@@ -7674,6 +7674,7 @@ def _run_analysis_both(job_id: str, ticker: str, generate_gamma: bool) -> None:
     persisted_c, _ = _persist_analysis_text(
         ticker=ticker, provider="claude", result=result_c, job_id=job_id,
     )
+    _keep_gamma_url(ticker, result_c, generate_gamma, "claude")
     with _jobs_lock:
         _jobs[job_id]["providers"]["claude"] = "done" if persisted_c else "failed"
     if not persisted_c:
@@ -7735,6 +7736,72 @@ def _analyze_bill(results: list) -> dict:
         "cost_usd": round(cost, 4) if have_cost else None,
         "cost_estimated": est,
     }
+
+
+def _keep_gamma_url(ticker: str, result: dict, generate_gamma: bool, provider: str) -> None:
+    """The deck is the Claude note. A Grok run does not build its own deck."""
+    url = ""
+    if isinstance(result, dict):
+        url = str(result.get("gamma_url") or "").strip()
+    if url:
+        _save_gamma_url(ticker, url)
+        return
+    if generate_gamma and provider != "claude":
+        _gamma_from_saved_claude(ticker)
+
+
+def _save_gamma_url(ticker: str, url: str) -> None:
+    if not url or not (_PSYCOPG2_OK and os.environ.get("DATABASE_URL")):
+        return
+    try:
+        conn = psycopg2.connect(os.environ["DATABASE_URL"], **_pg_connect_kwargs())
+        conn.autocommit = True
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE analyst_reports SET gamma_url=%s WHERE ticker=%s",
+                (url, (ticker or "").upper()),
+            )
+        conn.close()
+    except Exception as exc:
+        print(f"[gamma] save url {ticker}: {exc!s:.160}", flush=True)
+
+
+def _gamma_from_saved_claude(ticker: str) -> str | None:
+    tkr = (ticker or "").upper()
+    text = ""
+    if _PSYCOPG2_OK and os.environ.get("DATABASE_URL"):
+        try:
+            conn = psycopg2.connect(os.environ["DATABASE_URL"], **_pg_connect_kwargs())
+            conn.autocommit = True
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT report_md_claude FROM analyst_reports WHERE ticker=%s",
+                    (tkr,),
+                )
+                row = cur.fetchone()
+                if row and row[0]:
+                    text = str(row[0])
+            conn.close()
+        except Exception as exc:
+            print(f"[gamma] claude note lookup {tkr}: {exc!s:.160}", flush=True)
+    if len(text) < 400:
+        path = analyst.STOCKS_FOLDER / f"{tkr}_DGA_Report_claude.md"
+        try:
+            if path.exists():
+                text = path.read_text(encoding="utf-8")
+        except Exception:
+            text = ""
+    if len(text) < 400:
+        print(f"[gamma] {tkr}: no Claude report to build the deck from", flush=True)
+        return None
+    try:
+        url, _credits = analyst.create_gamma_for_stock(text, tkr, "10-K")
+    except Exception as exc:
+        print(f"[gamma] {tkr} claude deck failed: {exc!s:.160}", flush=True)
+        return None
+    if url:
+        _save_gamma_url(tkr, url)
+    return url
 
 
 def _run_analysis(job_id: str, ticker: str, generate_gamma: bool,
@@ -7830,7 +7897,7 @@ def _run_analysis(job_id: str, ticker: str, generate_gamma: bool,
             result = analyst.analyze_ticker(
                 ticker,
                 system_prompt=system_prompt,
-                generate_gamma=generate_gamma,
+                generate_gamma=(generate_gamma and provider == "claude"),
                 verbose=False,
                 on_progress=_record_progress,
                 llm_provider=provider,
@@ -7859,6 +7926,7 @@ def _run_analysis(job_id: str, ticker: str, generate_gamma: bool,
             ticker=ticker, provider=provider, result=result,
             job_id=job_id, generate_gamma=generate_gamma,
         )
+        _keep_gamma_url(ticker, result, generate_gamma, provider)
         print(f"[run_analysis] post-LLM persist done for {ticker}/{provider} "
               f"(persisted={persisted}, chars={_persist_chars})", flush=True)
 
@@ -8017,7 +8085,7 @@ def _run_analysis_multi(job_id: str, ticker: str, generate_gamma: bool,
             }
         ok = _run_analysis(
             job_id, ticker,
-            generate_gamma=(bool(generate_gamma) and p == "grok"),
+            generate_gamma=(bool(generate_gamma) and p == "claude"),
             llm_provider=p, finalize=False,
         )
         statuses[p] = "done" if ok else "failed"
@@ -9174,7 +9242,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui852-20261208-report-price"
+WEB_BUILD_VERSION = "ui853-20261210-fresh-report"
 
 
 @app.get("/api/build")
@@ -11339,7 +11407,7 @@ def get_report(ticker: str, provider: str = "grok", as_stored: bool = False, mod
                 """, (ticker,))
                 row = cur.fetchone()
             if row:
-                _vc = int(row.get("version_count") or 1)
+                _vc = _engine_version_count(ticker, provider)
                 _delta_raw = row.get("delta_from_prior")
                 if provider == "claude" and (row.get("report_md_claude") or "").strip():
                     return _present_md(row["report_md_claude"], row=row, payload={
@@ -11623,7 +11691,7 @@ def report_history(ticker: str, provider: str = "grok", request: Request = None)
                         "price_target": float(row[3]) if row[3] is not None else None,
                         "upside_pct": float(row[4]) if row[4] is not None else None,
                         "report_date": row[5],
-                        "version_count": max(prov_vc, shared_vc if provider == "grok" else prov_vc),
+                        "version_count": prov_vc,
                         "delta_from_prior": dlt,
                         "is_current": True,
                     }
@@ -19114,6 +19182,26 @@ def _reports_attach_store_prices(rows: list) -> None:
 
 
 @app.get("/api/reports")
+def _engine_version_count(ticker: str, provider: str) -> int:
+    """Current note plus archived runs for this engine only."""
+    tkr = (ticker or "").upper()
+    prov = (provider or "grok").lower()
+    n = 0
+    if _PSYCOPG2_OK and os.environ.get("DATABASE_URL"):
+        try:
+            with _fund_conn() as conn, conn.cursor() as cur:
+                cur.execute(
+                    "SELECT COUNT(*) FROM analyst_report_versions "
+                    "WHERE ticker=%s AND provider=%s",
+                    (tkr, prov),
+                )
+                row = cur.fetchone()
+                n = int((row[0] if row else 0) or 0)
+        except Exception:
+            n = 0
+    return n + 1
+
+
 def list_reports(request: Request = None):
     """Return saved-report tickers for the Research table.
 
@@ -19126,6 +19214,7 @@ def list_reports(request: Request = None):
     background thread refreshes it. The first build after boot is still
     synchronous, and startup kicks that before a phone is likely to ask.
     """
+    archive_counts: dict[tuple, int] = {}
     t0 = time.time()
     if request is not None and _request_is_demo(request):
         demo = list(_demo_reports_mem().get("slim") or [])
@@ -19220,6 +19309,15 @@ def list_reports(request: Request = None):
                         ) DESC NULLS LAST
                     """)
                     rows = cur.fetchall()
+                    try:
+                        cur.execute(
+                            "SELECT upper(ticker) AS ticker, lower(provider) AS provider, "
+                            "COUNT(*)::int AS n FROM analyst_report_versions GROUP BY 1, 2"
+                        )
+                        for vr in cur.fetchall():
+                            archive_counts[(vr["ticker"], vr["provider"])] = int(vr["n"] or 0)
+                    except Exception as _ve:
+                        print(f"[reports] version counts: {_ve!s:.120}", flush=True)
                 if rows:
                     out = []
                     for r in rows:
@@ -19255,7 +19353,12 @@ def list_reports(request: Request = None):
                         if not providers:
                             continue
 
-                        _vc = int(r.get("version_count") or 1)
+                        _tkr = (r["ticker"] or "").upper()
+                        def _eng_v(flag: bool, name: str) -> int:
+                            if not flag:
+                                return 0
+                            return 1 + int(archive_counts.get((_tkr, name), 0))
+                        _vc = _eng_v(has_grok, "grok") or int(r.get("version_count") or 1)
                         # List card shows the most relevant engine delta (prefer grok)
                         _delta = _parse_delta_blob(r.get("delta_from_prior"), None)
 
@@ -19280,6 +19383,8 @@ def list_reports(request: Request = None):
                         out.append({
                             "ticker":              r["ticker"],
                             "version_count":       _vc,
+                            "grok_version_count":  _eng_v(has_grok, "grok"),
+                            "claude_version_count": _eng_v(has_claude, "claude"),
                             "delta_from_prior":    _delta,
                             "generated_at":        r["generated_at"].isoformat() if r["generated_at"] else None,
                             "has_docx":            r["has_docx"],
@@ -20747,9 +20852,19 @@ def get_latest_daily_brief(request: Request = None):
     PRIMARY: kv_store row `daily_brief.latest` (Postgres — survives deploys).
     FALLBACK: legacy daily_brief.json on disk.
     """
+    finance = _kv_get("finance_manager.daily_briefing")
+    if isinstance(finance, dict) and (finance.get("markdown") or finance.get("text")):
+        out = dict(finance)
+        out["exists"] = True
+        out["source"] = "Finance Manager Bot"
+        out["markdown"] = out.get("markdown") or out.get("text")
+        return out
     payload = _kv_get("daily_brief.latest")
     if payload is not None:
+        payload = dict(payload)
         payload["exists"] = True
+        payload.setdefault("source", payload.get("model") or "Desk schedule")
+        payload["finance_manager"] = False
         return payload
     path = analyst.DAILY_BRIEF_FILE
     if not path.exists():
@@ -30686,7 +30801,7 @@ _podcast_jobs_lock = threading.Lock()
 # decides which tools to call and when it has enough to answer.
 #
 # Model: env AGENTIC_MODEL, defaults to the same Opus the rest of the app uses
-# (claude-opus-5 — current flagship, stable alias). Newer Opus uses adaptive
+# (claude-opus-5-5). Newer Opus uses adaptive
 # thinking + effort instead of budget_tokens — _agentic_thinking_kwargs() already
 # emits {"thinking":{"type":"adaptive"},"output_config":{"effort":"high"}} for
 # opus-5 / opus-4.x, so the loop is 400-free on current Opus.
@@ -30694,7 +30809,7 @@ _podcast_jobs_lock = threading.Lock()
 _AGENTIC_MODEL = (
     os.environ.get("AGENTIC_MODEL", "").strip()
     or os.environ.get("CLAUDE_MODEL", "").strip()
-    or "claude-opus-5"
+    or "claude-opus-5-5"
 )
 _AGENTIC_MAX_STEPS = 12          # hard cap on tool-call rounds (cost guard)
 # Portfolio Strategist reviews a whole book — needs more tool rounds than Q&A.
@@ -30726,13 +30841,14 @@ _agentic_jobs: dict[str, dict] = {}
 def _agentic_thinking_kwargs(model: str) -> dict:
     """Thinking/effort for agentic + strategist Claude calls.
 
-    Opus 5 turns thinking ON by default at high effort. That billed thinking
-    tokens at output rates ($25/M) and pushed Portfolio Strategist from ~$1
-    (Opus 4.8, ANAT-IRA / EM-DEF history) to $4.60–$5.90. Reports already
-    disable thinking. Tool-use loops have the evidence in tool results — same
-    fast path. ``thinking: disabled`` requires effort high or below (API 400).
+    Opus 5.5 keeps adaptive thinking on ($4 / $20 per million tokens). Opus 5
+    could turn thinking off; that path stays for an env pin on the older id.
+    ``thinking: disabled`` requires effort high or below (API 400).
     """
     m = (model or "").lower()
+    if "opus-5-5" in m:
+        return {"thinking": {"type": "adaptive"},
+                "output_config": {"effort": "medium"}}
     if any(tag in m for tag in (
         "opus-5", "opus-4-6", "opus-4-7", "opus-4-8",
         "sonnet-5", "sonnet-4-6",
@@ -31826,7 +31942,7 @@ def _agent_route_and_model(mode: str = "agentic",
     if prov == "deepseek":
         return "deepseek", getattr(analyst, "DEEPSEEK_MODEL", "deepseek-v4-pro")
     # default Claude
-    return "claude", _AGENTIC_MODEL or getattr(analyst, "CLAUDE_MODEL", "claude-opus-5")
+    return "claude", _AGENTIC_MODEL or getattr(analyst, "CLAUDE_MODEL", "claude-opus-5-5")
 
 
 def _agentic_tools_openai(tools: list) -> list:
@@ -35045,7 +35161,7 @@ def _pdf_tone_color(tone: str | None) -> str:
 
 
 _PROVIDER_BADGE_BG = {
-    "grok": "#0a1628",
+    "grok": "#111111",
     "claude": "#d97706",
     "kimi": "#166534",
     "deepseek": "#1e3a8a",
@@ -35059,9 +35175,9 @@ def _print_engine_alias(provider_or_model: str | None) -> str:
     if not m:
         return ""
     if any(tok in m for tok in ("claude", "opus", "sonnet", "anthropic")):
-        return "Laudia"
+        return "DGA-C"
     if "grok" in m or m == "xai":
-        return "Rock"
+        return "DGA-G"
     if "kimi" in m:
         return "Kimi"
     if "deepseek" in m:
@@ -35075,12 +35191,16 @@ def _scrub_print_engine_names(text: str) -> str:
     if not text:
         return text
     s = text
-    s = re.sub(r"\bClaude\b", "Laudia", s)
-    s = re.sub(r"\bCLAUDE\b", "LAUDIA", s)
-    s = re.sub(r"\bclaude\b", "laudia", s)
-    s = re.sub(r"\bGrok\b", "Rock", s)
-    s = re.sub(r"\bGROK\b", "ROCK", s)
-    s = re.sub(r"\bgrok\b", "rock", s)
+    s = re.sub(r"\bLaudia\b", "DGA-C", s)
+    s = re.sub(r"\bLAUDIA\b", "DGA-C", s)
+    s = re.sub(r"\bClaude\b", "DGA-C", s)
+    s = re.sub(r"\bCLAUDE\b", "DGA-C", s)
+    s = re.sub(r"\bclaude\b", "DGA-C", s)
+    s = re.sub(r"\bRock\b", "DGA-G", s)
+    s = re.sub(r"\bROCK\b", "DGA-G", s)
+    s = re.sub(r"\bGrok\b", "DGA-G", s)
+    s = re.sub(r"\bGROK\b", "DGA-G", s)
+    s = re.sub(r"\bgrok\b", "DGA-G", s)
     return s
 
 

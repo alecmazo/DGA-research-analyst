@@ -384,12 +384,20 @@ export function SavedReports({
                             Gamma
                           </a>
                         ) : null}
-                        {Number(rep.version_count || 1) > 1 && (
+                        {Number(rep.grok_version_count || 0) > 0 && (
                           <span
                             className={`${styles.pill} ${styles.pillVer}`}
-                            title="Thesis versions archived for this ticker"
+                            title="DGA-G runs for this ticker"
                           >
-                            v{rep.version_count}
+                            DGA-G v{rep.grok_version_count}
+                          </span>
+                        )}
+                        {Number(rep.claude_version_count || 0) > 0 && (
+                          <span
+                            className={`${styles.pill} ${styles.pillVer}`}
+                            title="DGA-C runs for this ticker"
+                          >
+                            DGA-C v{rep.claude_version_count}
                           </span>
                         )}
                         {rep.delta_from_prior &&

@@ -88,9 +88,9 @@ export function printEngineName(providerOrModel?: string | null): string {
     m.includes('sonnet') ||
     m.includes('anthropic')
   ) {
-    return 'Laudia'
+    return 'DGA-C'
   }
-  if (m.includes('grok') || m === 'xai') return 'Rock'
+  if (m.includes('grok') || m === 'xai') return 'DGA-G'
   if (m.includes('kimi')) return 'Kimi'
   if (m.includes('deepseek')) return 'DeepSeek'
   if (m === 'local' || m.includes('gpt-oss')) return 'local'
@@ -100,10 +100,15 @@ export function printEngineName(providerOrModel?: string | null): string {
 export function scrubPrintEngineNames(text: string): string {
   if (!text) return text
   return text
-    .replace(/\bClaude\b/g, 'Laudia')
-    .replace(/\bCLAUDE\b/g, 'LAUDIA')
-    .replace(/\bclaude\b/g, 'laudia')
-    .replace(/\bGrok\b/g, 'Rock')
-    .replace(/\bGROK\b/g, 'ROCK')
-    .replace(/\bgrok\b/g, 'rock')
+    .replace(/\bLaudia\b/g, 'DGA-C')
+    .replace(/\bLAUDIA\b/g, 'DGA-C')
+    .replace(/\blaudia\b/g, 'DGA-C')
+    .replace(/\bClaude\b/g, 'DGA-C')
+    .replace(/\bCLAUDE\b/g, 'DGA-C')
+    .replace(/\bclaude\b/g, 'DGA-C')
+    .replace(/\bRock\b/g, 'DGA-G')
+    .replace(/\bROCK\b/g, 'DGA-G')
+    .replace(/\bGrok\b/g, 'DGA-G')
+    .replace(/\bGROK\b/g, 'DGA-G')
+    .replace(/\bgrok\b/g, 'DGA-G')
 }

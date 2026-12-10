@@ -11,7 +11,7 @@ import {
 } from '@/lib/openResearch'
 import styles from './fund.module.css'
 
-const ENGINE_KEY = 'dga.strategist.engine.v2'
+const ENGINE_KEY = 'dga.strategist.engine.v3'
 
 type ReviewRef = {
   id: string
@@ -112,7 +112,7 @@ export function RebalanceCard({ fundId, fundName }: Props) {
   }
 
   const run = async () => {
-    const engine = loadEngine(ENGINE_KEY, 'grok')
+    const engine = loadEngine(ENGINE_KEY, 'claude')
     const hint = fundName || 'this book'
     const win = openPendingResearchWindow('strategist', hint, engine)
     setBusy(true)

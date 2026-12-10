@@ -517,8 +517,8 @@ export function ReportPage() {
           <span className={styles.prov} data-p={shownProvider}>
             {isolated || shownProvider === 'local' ? localLabel : printName.toUpperCase()}
           </span>
-          {vc > 1 && (
-            <span className={styles.verBadge} title="Analyze re-run count for this ticker/engine">
+          {vc >= 1 && (
+            <span className={styles.verBadge} title="This engine's run count">
               v{vc}
             </span>
           )}

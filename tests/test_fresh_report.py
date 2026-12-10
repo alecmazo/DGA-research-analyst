@@ -1,0 +1,78 @@
+"""A second Analyze starts from this run. The prior note is compared after."""
+import ast
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _load(path: str, name: str):
+    src = (ROOT / path).read_text()
+    tree = ast.parse(src)
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name == name:
+            ns: dict = {}
+            exec(compile(ast.Module(body=[node], type_ignores=[]), name, "exec"), ns)
+            return ns[name]
+    raise AssertionError(f"{name} missing from {path}")
+
+
+def test_prior_note_is_not_pasted_into_the_prompt():
+    src = (ROOT / "DGA_analyst.py").read_text()
+    assert "format_prior_thesis_block(" not in src.split("def format_prior_thesis_block", 1)[-1].split("def what_changed_section", 1)[0]
+    impl = src.split("def _analyze_ticker_impl", 1)[1].split("\ndef ", 1)[0]
+    assert "format_prior_thesis_block" not in impl
+    assert "prior note kept out of the prompt" in impl
+    assert "What changed since the last report" in impl
+
+
+def test_what_changed_compares_rating_and_target_only():
+    fn = _load("DGA_analyst.py", "what_changed_section")
+    text = fn(
+        {"rating": "Buy", "price_target": 1050, "asof": "2026-05-22", "thesis": "old news"},
+        {"rating": "Hold", "price_target": 735},
+    )
+    assert "What changed since the last report" in text
+    assert "Buy → Hold" in text
+    assert "1,050" in text
+    assert "735" in text
+    assert "old news" not in text
+    assert "market cap" in text.lower()
+    assert fn(None, {"rating": "Buy"}) == ""
+    assert fn({"rating": "Buy", "price_target": 10}, {"rating": "Buy", "price_target": 10}).count("unchanged") == 2
+
+
+def test_gamma_deck_uses_the_claude_report():
+    src = (ROOT / "api/server.py").read_text()
+    assert 'generate_gamma=(bool(generate_gamma) and p == "claude")' in src
+    assert 'generate_gamma=(generate_gamma and provider == "claude")' in src
+    assert "def _gamma_from_saved_claude" in src
+    analyst = (ROOT / "DGA_analyst.py").read_text()
+    assert '_existing_fresh_gamma(ticker, source="claude")' in analyst
+
+
+def test_report_names_are_dga_c_and_dga_g():
+    fmt = (ROOT / "web/gp-app/src/lib/format.ts").read_text()
+    assert "return 'DGA-C'" in fmt
+    assert "return 'DGA-G'" in fmt
+    assert "Laudia" not in fmt.split("scrubPrintEngineNames", 1)[0].split("printEngineName", 1)[1]
+    server = (ROOT / "api/server.py").read_text()
+    assert 'return "DGA-C"' in server
+    assert 'return "DGA-G"' in server
+
+
+def test_version_count_is_per_engine():
+    src = (ROOT / "api/server.py").read_text()
+    assert "max(prov_vc, shared_vc" not in src
+    assert '"version_count": prov_vc' in src
+    assert "grok_version_count" in src
+    assert "claude_version_count" in src
+
+
+def test_opus_5_5_is_the_default_engine():
+    analyst = (ROOT / "DGA_analyst.py").read_text()
+    assert 'CLAUDE_MODEL = _optional_env("CLAUDE_MODEL", "claude-opus-5-5")' in analyst
+    assert '"claude-opus-5-5":' in analyst
+    assert "(4.0, 20.0)" in analyst
+    server = (ROOT / "api/server.py").read_text()
+    assert 'or "claude-opus-5-5"' in server
+    assert '"thinking": {"type": "adaptive"}' in server

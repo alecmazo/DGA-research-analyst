@@ -74,6 +74,11 @@ const ALL_IDS = Object.keys(DEFAULT_LAYOUT) as CardId[]
 
 const MIN_W = 260
 const MIN_H = 120
+const GRID = 24
+
+function snap(n: number, min = 0): number {
+  return Math.max(min, Math.round(n / GRID) * GRID)
+}
 const COLLAPSED_H = 44
 
 function isLayout(v: unknown): v is CardLayout {
@@ -316,13 +321,13 @@ export function DeskBoard({
       const dy = e.clientY - d.startY
       if (d.mode === 'move') {
         patch(d.id, {
-          x: Math.max(0, d.orig.x + dx),
-          y: Math.max(0, d.orig.y + dy),
+          x: snap(d.orig.x + dx),
+          y: snap(d.orig.y + dy),
         })
       } else {
         patch(d.id, {
-          w: Math.max(MIN_W, d.orig.w + dx),
-          h: Math.max(MIN_H, d.orig.h + dy),
+          w: snap(d.orig.w + dx, MIN_W),
+          h: snap(d.orig.h + dy, MIN_H),
           collapsed: false,
         })
       }
@@ -441,7 +446,7 @@ export function DeskBoard({
           {title != null && <strong className={styles.deskTitle}>{title}</strong>}
           {meta != null && <span className={styles.deskMeta}>{meta}</span>}
           <span className={styles.hintText}>
-            Drag to move · resize corner · click title to collapse · Daily layout is in the Desk menu
+            Drag to move · resize snaps to a 24px grid · click title to collapse · Daily layout is in the Desk menu
           </span>
         </div>
         <div className={styles.hintActions}>

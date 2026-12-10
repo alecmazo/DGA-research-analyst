@@ -119,7 +119,7 @@
 }
 
 .prov[data-p='grok'] {
-  background: #0a1628;
+  background: #111;
 }
 .prov[data-p='claude'] {
   background: #d97706;
@@ -297,8 +297,8 @@
 }
 
 .engineOn[data-p='grok'] {
-  background: #0a1628;
-  border-color: #0a1628;
+  background: #111;
+  border-color: #111;
   color: #fff;
 }
 

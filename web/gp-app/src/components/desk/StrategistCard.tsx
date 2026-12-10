@@ -28,7 +28,7 @@ import {
 } from '@/lib/openResearch'
 import styles from './deskWidgets.module.css'
 
-const ENGINE_KEY = 'dga.strategist.engine.v2'
+const ENGINE_KEY = 'dga.strategist.engine.v3'
 
 type FundOpt = { id: string; name?: string; short_name?: string }
 
@@ -49,7 +49,7 @@ type Props = { bare?: boolean }
 
 export function StrategistCard({ bare = false }: Props) {
   const navigate = useNavigate()
-  const [engine, setEngine] = useState<AgentEngine>(() => loadEngine(ENGINE_KEY, 'grok'))
+  const [engine, setEngine] = useState<AgentEngine>(() => loadEngine(ENGINE_KEY, 'claude'))
   const costs = useCostCatalog()
   const [funds, setFunds] = useState<FundOpt[]>([])
   const [selected, setSelected] = useState<string[]>([])

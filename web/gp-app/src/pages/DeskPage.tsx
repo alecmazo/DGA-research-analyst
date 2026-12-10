@@ -781,7 +781,7 @@ export function DeskPage() {
     {
       id: 'pulse' as const,
       title: 'Morning note',
-      badge: brief?.provider || '—',
+      badge: brief?.source || brief?.provider || '—',
       action: (
         <span className={styles.meta}>
           {brief?.generated_at ? relativeTime(brief.generated_at) : '—'}
@@ -789,6 +789,16 @@ export function DeskPage() {
       ),
       children: brief?.markdown ? (
         <div className={styles.pulse}>
+          <div className={styles.meta}>
+            {brief.source === 'Finance Manager Bot'
+              ? 'Source: Finance Manager Bot'
+              : `Source: ${brief.source || brief.model || 'Desk schedule'}`}
+          </div>
+          {brief.source !== 'Finance Manager Bot' && (
+            <p className={styles.meta}>
+              Finance Manager Bot has not filed today's briefing in this desk.
+            </p>
+          )}
           <pre className={styles.pulsePre}>{brief.markdown.slice(0, 6000)}</pre>
         </div>
       ) : (

@@ -15,17 +15,17 @@ import {
 } from '@/lib/llmCost'
 import styles from './deskWidgets.module.css'
 
-const ENGINES: { id: LlmProvider; label: string }[] = [
-  { id: 'grok', label: 'Grok' },
-  { id: 'claude', label: 'Claude' },
-  { id: 'deepseek', label: 'DeepSeek' },
-  { id: 'kimi', label: 'Kimi' },
+const ENGINES: { id: LlmProvider; label: string; title: string }[] = [
+  { id: 'claude', label: 'Claude', title: 'Claude Opus 5.5' },
+  { id: 'grok', label: 'Grok', title: 'Grok 4.7' },
+  { id: 'deepseek', label: 'DeepSeek', title: 'DeepSeek' },
+  { id: 'kimi', label: 'Kimi', title: 'Kimi' },
 ]
 
-const STORAGE_KEY = 'dga.hero.engines.v3'
+const STORAGE_KEY = 'dga.hero.engines.v4'
 const ACTIVE_JOB_KEY = 'dga.analyze.active.v1'
 
-const ENGINE_ORDER: LlmProvider[] = ['grok', 'claude', 'kimi', 'deepseek']
+const ENGINE_ORDER: LlmProvider[] = ['claude', 'grok', 'kimi', 'deepseek']
 
 function formatRunCost(result: JobStatus['result'] | null | undefined): string {
   if (!result) return ''
@@ -110,7 +110,7 @@ function enginesFromJob(j: JobStatus, fallback: LlmProvider[]): LlmProvider[] {
 
 function loadEngines(): LlmProvider[] {
   try {
-    for (const k of [STORAGE_KEY, 'dga.hero.engines.v2', 'dga.hero.engines.v1']) {
+    for (const k of [STORAGE_KEY]) {
       const raw = localStorage.getItem(k)
       if (!raw) continue
       const arr = JSON.parse(raw) as unknown
@@ -124,7 +124,7 @@ function loadEngines(): LlmProvider[] {
   } catch {
     /* ignore */
   }
-  return ['grok']
+  return ['claude']
 }
 
 type Props = {
@@ -554,7 +554,7 @@ export function AnalyzeCard({
                 }}
                 disabled={running}
                 aria-pressed={on}
-                title={`${e.label} · ${on ? 'selected' : 'off'} · click to toggle`}
+                title={`${e.title} · ${on ? 'selected' : 'off'} · click to toggle`}
               >
                 {e.label}
               </button>

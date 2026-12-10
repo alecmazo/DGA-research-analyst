@@ -505,6 +505,8 @@ export type DailyBrief = {
   date_str?: string
   provider?: string
   model?: string
+  source?: string
+  finance_manager?: boolean
   exists?: boolean
 }
 
@@ -614,6 +616,8 @@ export type SavedReport = {
   grok_upside_pct?: number | null
   claude_upside_pct?: number | null
   version_count?: number
+  grok_version_count?: number
+  claude_version_count?: number
   rating?: string | null
   /** Per-provider or flat delta vs prior Analyze (from archive). */
   delta_from_prior?: ReportDelta | null

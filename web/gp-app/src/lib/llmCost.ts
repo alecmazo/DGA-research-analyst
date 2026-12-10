@@ -25,7 +25,7 @@ export const DEFAULT_AGENTIC_COST: Record<AgentEngine, CostRange> = {
   deepseek: [0.01, 0.08],
 }
 
-/** Whole-book Portfolio Strategist (Opus 5, thinking off — matches ~$1 4.8 runs) */
+/** Whole-book Portfolio Strategist (Claude Opus 5.5, adaptive thinking, $4 / $20 per MTok) */
 export const DEFAULT_STRATEGIST_COST: Record<AgentEngine, CostRange> = {
   claude: [0.4, 1.2],
   grok: [0.25, 0.8],

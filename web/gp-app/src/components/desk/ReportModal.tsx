@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/Button'
 import { api, type Quote, type ReportDetail } from '@/lib/api'
 import { publishQuotes } from '@/lib/quoteBook'
 import { impliedUpside, stampCoverPrice } from '@/lib/coverPrice'
-import { fmtPct, fmtPx, pctClass, relativeTime } from '@/lib/format'
+import { fmtPct, fmtPx, pctClass, printEngineName, relativeTime } from '@/lib/format'
 import { renderMd, reportMarkdown } from '@/lib/md'
 import styles from './deskWidgets.module.css'
 
@@ -90,8 +90,13 @@ export function ReportModal({ ticker, provider = 'grok', onClose }: Props) {
           <div className={styles.modalTitle}>
             <strong>{ticker}</strong>
             <span className={styles.provBadge} data-p={shownProvider}>
-              {shownProvider.toUpperCase()}
+              {printEngineName(shownProvider) || shownProvider.toUpperCase()}
             </span>
+            {data?.version_count != null && data.version_count >= 1 && (
+              <span className={styles.provBadge} title="This engine's run count">
+                v{data.version_count}
+              </span>
+            )}
             {(data?.generated_at || data?.report_date) && (
               <span className={styles.metaDim}>
                 {relativeTime(data.generated_at || data.report_date)}

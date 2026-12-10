@@ -307,8 +307,8 @@ MODEL_TASKS: dict[str, dict] = {
         "label": "Full equity report (Analyze)",
         "group": "Research",
         "allowed": ("grok", "claude", "deepseek", "kimi"),
-        "default": "grok",
-        "note": "Analyze multi-selects engines; each run saves its own report column.",
+        "default": "claude",
+        "note": "Analyze starts on Claude Opus 5.5. Grok 4.7 is the second engine. Each run saves its own report column.",
     },
     "compare": {
         "label": "LLM Lab · compare report",
@@ -322,7 +322,7 @@ MODEL_TASKS: dict[str, dict] = {
         "group": "Media",
         "allowed": ("kimi", "deepseek", "claude", "grok"),
         "default": "kimi",
-        "note": "Kimi narrates by default; Rock=Grok + Claudia=Claude reports.",
+        "note": "Kimi narrates by default. The two research notes are DGA-G and DGA-C.",
     },
     "daily_brief": {
         "label": "Daily Pulse (morning brief)",
@@ -352,15 +352,15 @@ MODEL_TASKS: dict[str, dict] = {
         "label": "DGA Capital Analyst (agentic Q&A)",
         "group": "Agents",
         "allowed": ("claude", "grok", "deepseek"),
-        "default": "grok",
-        "note": "Tool-use agent. Default Grok 4.7 (reasoning on, live search). Claude Opus 5 or DeepSeek still selectable.",
+        "default": "claude",
+        "note": "Tool-use agent. Default Claude Opus 5.5. Grok 4.7 is the second choice.",
     },
     "strategist": {
         "label": "Portfolio Strategist",
         "group": "Agents",
         "allowed": ("claude", "grok", "deepseek"),
-        "default": "grok",
-        "note": "Whole-book IC review and rebalance suggestions. Default Grok 4.7.",
+        "default": "claude",
+        "note": "Whole-book IC review and rebalance suggestions. Default Claude Opus 5.5. Grok 4.7 is the second choice.",
     },
 }
 # task_id → provider override from Settings (persisted in kv)
@@ -617,9 +617,9 @@ def providers_catalog() -> dict[str, dict]:
     g_in, g_out = grok_rates(g_model)
     try:
         c_table = globals().get("CLAUDE_PRICING_PER_MTOK") or {}
-        c_in, c_out = c_table.get(c_model, (5.0, 25.0))
+        c_in, c_out = c_table.get(c_model, (4.0, 20.0))
     except Exception:
-        c_in, c_out = (5.0, 25.0)
+        c_in, c_out = (4.0, 20.0)
     k_in, k_out = volume_rates(KIMI_MODEL)
     d_in, d_out = volume_rates(DEEPSEEK_MODEL)
     return {
@@ -635,7 +635,7 @@ def providers_catalog() -> dict[str, dict]:
         },
         "claude": {
             "id": "claude",
-            "label": "Claude Opus 5",
+            "label": "Claude Opus 5.5",
             "model": c_model,
             "configured": _provider_key_set(("ANTHROPIC_API_KEY", "CLAUDE_API_KEY")),
             "key_env": "ANTHROPIC_API_KEY",
@@ -8971,11 +8971,11 @@ def call_grok(system_prompt: str, user_content: str,
 # but live news that broke since training cutoff will appear in Grok but
 # not in Claude. The UI discloses this in the comparison modal.
 
-CLAUDE_MODEL = _optional_env("CLAUDE_MODEL", "claude-opus-5")
-# ↑ Default to Claude Opus 5 — Anthropic's current flagship (API id
-# `claude-opus-5`, stable alias). Same $5/$25 per Mtok as Opus 4.8.
-# NOTE: if CLAUDE_MODEL or AGENTIC_MODEL is set as a Railway env var to an
-# old id (e.g. claude-opus-4-8), update it there too — env overrides this.
+CLAUDE_MODEL = _optional_env("CLAUDE_MODEL", "claude-opus-5-5")
+# ↑ Default to Claude Opus 5.5 (API id `claude-opus-5-5`). $4 / $20 per MTok.
+# Opus 5 stays in the price table at $5 / $25 for any env pin that still
+# names it. If CLAUDE_MODEL or AGENTIC_MODEL is set on Railway to an older
+# id, that env value wins — update it there to claude-opus-5-5.
 #
 # Opus 5 behavior vs 4.8 (critical for Analyze speed):
 #   • Thinking is ON BY DEFAULT (4.8 was off unless adaptive was set).
@@ -9124,7 +9124,8 @@ def screen_universe(candidates: list[dict], *, top_n: int = 5) -> dict:
 # pricing if a model isn't listed (conservative — Sonnet is cheap).
 CLAUDE_PRICING_PER_MTOK = {
     # model_id                         : (input $/Mtok, output $/Mtok)
-    "claude-opus-5":                       (5.0, 25.0),    # current flagship (stable alias)
+    "claude-opus-5-5":                     (4.0, 20.0),    # current flagship
+    "claude-opus-5":                       (5.0, 25.0),    # prior flagship
     "claude-opus-4-8":                     (5.0, 25.0),    # prior flagship
     "claude-opus-4-7":                     (5.0, 25.0),
     "claude-opus-4-6":                     (5.0, 25.0),
@@ -9207,6 +9208,9 @@ def call_claude(system_prompt: str, user_content: str,
     _stream_extra: dict = {}
     if _is_opus5:
         th = CLAUDE_REPORT_THINKING
+        # Opus 5.5 keeps adaptive thinking on. Sending disabled is a 400.
+        if "opus-5-5" in _m:
+            th = "adaptive"
         ef = CLAUDE_REPORT_EFFORT if CLAUDE_REPORT_EFFORT in (
             "low", "medium", "high", "xhigh", "max") else "medium"
         if th in ("disabled", "off", "false", "0"):
@@ -10056,6 +10060,64 @@ def format_prior_thesis_block(prior: dict) -> str:
     )
 
 
+def what_changed_section(prior: dict | None, summary: dict | None) -> str:
+    """Rating and target versus the previous note. Written after this run.
+
+    The model does not see the prior report. This block is the only place
+    the last rating and the last target appear.
+    """
+    if not prior:
+        return ""
+    old_rating = str(prior.get("rating") or "").strip()
+    old_pt = prior.get("price_target")
+    if not old_rating and old_pt is None:
+        return ""
+    summary = summary or {}
+    new_rating = str(summary.get("rating") or "").strip() or "—"
+    new_pt = summary.get("price_target")
+
+    def money(v) -> str:
+        try:
+            n = float(v)
+        except (TypeError, ValueError):
+            return "—"
+        if n <= 0:
+            return "—"
+        return f"${n:,.2f}" if n < 1000 else f"${n:,.0f}"
+
+    old_r = old_rating or "—"
+    same_rating = old_r.lower() == new_rating.lower()
+    try:
+        same_target = old_pt is not None and new_pt is not None and abs(float(old_pt) - float(new_pt)) < 0.5
+    except (TypeError, ValueError):
+        same_target = False
+    when = str(prior.get("asof") or prior.get("generated_hint") or "").strip()
+    when_bit = f" ({when})" if when else ""
+    rating_line = f"- Rating: {old_r} → {new_rating}"
+    if same_rating:
+        rating_line += " (unchanged)"
+    target_line = f"- 12-month price target: {money(old_pt)} → {money(new_pt)}"
+    if same_target:
+        target_line += " (unchanged)"
+    if same_rating and same_target:
+        why = "The rating and the 12-month target are the same as the prior note."
+    elif same_rating:
+        why = "The rating is the same. The target is this run's target, not the prior note's."
+    elif same_target:
+        why = "The target is the same. The rating is this run's rating, not the prior note's."
+    else:
+        why = "The rating and the target are this run's. They are not carried forward from the prior note."
+    return (
+        "## What changed since the last report\n\n"
+        "This comparison was made after the note was written. "
+        "The prior note's price, market cap, and developments were not used.\n\n"
+        f"Prior note{when_bit}:\n"
+        f"{rating_line}\n"
+        f"{target_line}\n\n"
+        f"{why}\n"
+    )
+
+
 # ============================================================================
 # Gamma.app integration
 # ============================================================================
@@ -10078,7 +10140,7 @@ def _save_gamma_index(idx: dict) -> None:
 
 
 def _record_gamma(key: str, gamma_url: str | None, *, pptx_filename: str | None = None,
-                  credits: int | None = None) -> None:
+                  credits: int | None = None, source: str | None = None) -> None:
     """Record a Gamma generation in the index (key is usually the ticker, or
     'PORTFOLIO' for the portfolio summary)."""
     if not gamma_url:
@@ -10089,17 +10151,20 @@ def _record_gamma(key: str, gamma_url: str | None, *, pptx_filename: str | None 
         "generated_at": datetime.utcnow().isoformat(),
         "pptx_filename": pptx_filename,
         "credits": credits,
+        "source": source,
     }
     _save_gamma_index(idx)
 
 
-def _existing_fresh_gamma(key: str) -> dict | None:
+def _existing_fresh_gamma(key: str, *, source: str | None = None) -> dict | None:
     """Return the existing Gamma entry for `key` IF it's < GAMMA_FRESH_DAYS old
     AND the local PPTX file still exists.  Used to skip duplicate generation
     on rapid re-runs of the same ticker."""
     idx = _load_gamma_index()
     entry = idx.get(key.upper())
     if not entry:
+        return None
+    if source and entry.get("source") != source:
         return None
     try:
         gen_at = datetime.fromisoformat(entry.get("generated_at", ""))
@@ -11327,31 +11392,24 @@ def _analyze_ticker_impl(ticker: str, *, system_prompt: str, generate_gamma: boo
         from api.domains.local_finance_llm import LOCAL_NOTE_SYSTEM
         system_prompt = LOCAL_NOTE_SYSTEM
 
-    # ── Thesis continuity: prior Analyze on same ticker ────────────────────
-    # Re-runs archive the previous version in Postgres; the model still needs
-    # the prior thesis *in context* so the report itself narrates CONSISTENT
-    # vs UPDATED (lost when React Desk stopped showing the legacy delta UI).
-    # The prior body is not attached. Only the thesis, rating, and target.
+    # The prior note is not part of this prompt. A second or third run was
+    # copying its price, market cap, and developments. Rating and target are
+    # compared after the new note exists.
     _prior = None
     try:
         _prior = load_prior_report_context(ticker, _prov)
         if _prior:
-            _blk = format_prior_thesis_block(_prior)
-            user_msg = user_msg.rstrip() + "\n\n" + _blk
+            _prior["thesis"] = ""
             print(
-                f"   📜 Prior thesis injected for {ticker}/{_prov} "
+                f"   📜 {ticker}/{_prov}: prior note kept out of the prompt "
                 f"(rating={_prior.get('rating') or '—'}, "
                 f"PT={_prior.get('price_target')}, "
-                f"asof={_prior.get('generated_hint')})",
-                flush=True,
-            )
-        else:
-            print(
-                f"   📜 No prior report on disk for {ticker}/{_prov} — first thesis run",
+                f"asof={_prior.get('asof') or _prior.get('generated_hint')})",
                 flush=True,
             )
     except Exception as _pe:
-        print(f"   ⚠️  Prior thesis inject failed: {_pe!s:.120}", flush=True)
+        print(f"   ⚠️  Prior note lookup failed: {_pe!s:.120}", flush=True)
+        _prior = None
 
     _live_px = (mkt or {}).get("price") if isinstance(mkt, dict) else None
     if not _live_px:
@@ -11373,13 +11431,15 @@ def _analyze_ticker_impl(ticker: str, *, system_prompt: str, generate_gamma: boo
             count=1,
         )
     user_msg = user_msg.rstrip() + (
-        "\n\n=== THIS RUN (overrides the prior report) ===\n"
+        "\n\n=== THIS RUN ===\n"
         f"DATE: {_live_day}\n"
         f"CURRENT_PRICE: {_live_px}\n"
-        "Cover Current Price must be this CURRENT_PRICE as of DATE. "
-        "Section 2 dates must come from FREE CATALYST HEADLINES, newest first. "
-        "Key Metrics must come from VERIFIED FINANCIAL DATA in this message. "
-        "Do not copy a price, a news date, or a quarter from the prior run.\n"
+        "Write a new report from this message only. "
+        "Cover Current Price is CURRENT_PRICE as of DATE. "
+        "Market cap and enterprise value are the figures in this message, not a remembered print. "
+        "Section 2 dates come from FREE CATALYST HEADLINES, newest first. "
+        "Key Metrics come from VERIFIED FINANCIAL DATA in this message. "
+        "Do not use a price, a market cap, a headline, or a quarter that is not in this message.\n"
     )
 
     if prepare_only:
@@ -11578,13 +11638,11 @@ def _analyze_ticker_impl(ticker: str, *, system_prompt: str, generate_gamma: boo
             rewritten = call_llm_with_heartbeat(
                 _prov, system_prompt,
                 user_msg + (
-                    "\n\nThe draft copied the prior report's cover date. "
+                    "\n\nThe draft copied an older cover date. "
                     "Discard that draft. Write the full report again from "
                     "THIS RUN only: DATE, CURRENT_PRICE, FREE CATALYST HEADLINES, "
-                    "and VERIFIED FINANCIAL DATA. The only place the prior run "
-                    "appears is Thesis Continuity vs Prior DGA Report, using the "
-                    "prior rating and the prior 12-month price target. Do not "
-                    "reuse the prior market price or the prior as-of date.\n"
+                    "and VERIFIED FINANCIAL DATA. Do not use a price, a market cap, "
+                    "a headline, or a quarter that is not in this message.\n"
                 ),
                 live_search=False,
                 on_delta=on_delta,
@@ -11614,6 +11672,13 @@ def _analyze_ticker_impl(ticker: str, *, system_prompt: str, generate_gamma: boo
             _apply_desk_quote(_cover_snap, ticker)
             _cover_px = _cover_snap.get("price")
         report_text = stamp_live_cover_price(report_text, _cover_px, _asof)
+        try:
+            _now_sum = extract_summary_from_report(report_text)
+        except Exception:
+            _now_sum = {}
+        _changed = what_changed_section(_prior, _now_sum)
+        if _changed and "What changed since the last report" not in report_text:
+            report_text = report_text.rstrip() + "\n\n" + _changed
 
     # Save markdown — suffixed for non-Grok providers so they don't overwrite.
     md_path = STOCKS_FOLDER / f"{ticker}_DGA_Report{_suffix}.md"
@@ -11648,7 +11713,7 @@ def _analyze_ticker_impl(ticker: str, *, system_prompt: str, generate_gamma: boo
         # 1. Reuse a fresh existing deck if one was generated < GAMMA_FRESH_DAYS
         #    ago — saves credits and avoids piling up duplicate decks in the
         #    Gamma.app workspace for rapid re-runs of the same ticker.
-        existing = _existing_fresh_gamma(ticker)
+        existing = _existing_fresh_gamma(ticker, source="claude") if _prov == "claude" else None
         if existing:
             gamma_url     = existing.get("gamma_url")
             gamma_credits = existing.get("credits", 0) or 0
@@ -11667,7 +11732,8 @@ def _analyze_ticker_impl(ticker: str, *, system_prompt: str, generate_gamma: boo
                     gamma_error = "Gamma generation failed (API error or timeout — check server logs)"
                 else:
                     _record_gamma(ticker, gamma_url,
-                                  pptx_filename=out_pptx.name, credits=gamma_credits)
+                                  pptx_filename=out_pptx.name, credits=gamma_credits,
+                                  source=_prov)
             except Exception as _gamma_exc:  # noqa: BLE001
                 gamma_error = str(_gamma_exc)
                 print(f"   ⚠️  Gamma skipped for {ticker}: {_gamma_exc}")
