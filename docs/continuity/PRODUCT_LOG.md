@@ -390,6 +390,8 @@ Financials (ui851) shows the day's price change once, next to the price. Gross m
 
 A saved report (ui852) keeps the price from the day it was written. Opening the current version shows today's last on the cover, in the price chip, and in the implied return. The research date stays. An older version keeps the price it was filed with. The quote route asks the market before it uses a store price older than 90 seconds.
 
+Opening a report (ui856) returns the note. The report route had been attached to the prior-target lookup, so the page showed the header and an empty body for DGA-G and DGA-C.
+
 Thesis Continuity (ui855) is written after the new note, for Claude and for Grok. It names the prior rating and the prior 12-month target, marks the thesis UPDATED or CONSISTENT, and uses this run's thesis as the reason. The prior note's price, market cap, and developments stay out of the prompt. Opening a saved note that never had the section shows it from the archived prior.
 
 Settings model cards (ui854) each open that provider's usage dashboard. Claude opens platform.claude.com/usage, Grok opens the xAI console, Kimi opens the Moonshot console, and DeepSeek opens platform.deepseek.com/usage. The Claude card prices Opus 5.5 at $4 / $20 per million tokens. A Railway pin on Opus 5 or Opus 4 does not keep the desk on that id. Saved Reports lists the book again.

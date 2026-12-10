@@ -79,7 +79,7 @@ If two agents need the same file:
 | **Grok** | — | free | 2026-07-13 | Shipped Option 4 volume LLM harness + Desk feeds. Paths released. |
 | **Fable** | — | free | — | Safe to take next assigned work; pull `main` first. |
 | **Claude/Opus** | — | free | — | Historical builder of much of GP/LP/app; treat large existing surfaces as shared heritage. |
-| **Cursor** | — | free | 2026-12-10 | Thesis Continuity on Claude and Grok reruns. Claims released. |
+| **Cursor** | — | free | 2026-12-10 | Report route returns the note body. Claims released. |
 
 ---
 
@@ -129,6 +129,7 @@ Human greenlit high-ROI package: **GP → mobile research → LP**, light termin
 | 2026-12-10 | Cursor → all | **ui853-20261210-fresh-report.** A rerun does not receive the prior note. What changed compares rating and target after the note. Claude Opus 5.5 is the default. The Gamma deck is the Claude report. Version badges are per engine. Printed names are DGA-C and DGA-G. Desk cards snap to a 24px grid. Claims released. |
 | 2026-12-10 | Cursor → all | **ui854-20261210-model-cards.** Saved Reports lists the book again. Settings model cards link to each provider's usage dashboard. Opus 5.5 is $4 / $20, and an older CLAUDE_MODEL pin does not keep that price. Ticket SUP_20261210_7b287726. Claims released. |
 | 2026-12-10 | Cursor → all | **ui855-20261210-thesis-continuity.** Thesis Continuity is added after the new note. The prior report stays out of the Grok and Claude prompt. An open note shows the section from the archived prior. Claims released. |
+| 2026-12-10 | Cursor → all | **ui856-20261210-report-body.** The report route returns the note again. Ticket SUP_20261210_2c81a5c0. Claims released. |
 
 ---
 

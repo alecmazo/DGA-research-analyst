@@ -106,3 +106,6 @@ def test_opus_5_5_is_the_default_engine():
     window = server[dec:dec + 80]
     assert "def list_reports" in window
     assert server.index("def _engine_version_count") < dec
+    one = server.index('@app.get("/api/report/{ticker}")')
+    assert "def get_report" in server[one:one + 160]
+    assert "_latest_archived_prior" not in server[one:one + 160]

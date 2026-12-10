@@ -9242,7 +9242,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui855-20261210-thesis-continuity"
+WEB_BUILD_VERSION = "ui856-20261210-report-body"
 
 
 @app.get("/api/build")
@@ -11186,7 +11186,6 @@ def list_jobs():
     ]
 
 
-@app.get("/api/report/{ticker}")
 def _latest_archived_prior(ticker: str, provider: str) -> dict | None:
     """Newest archived rating and target for this engine. Not the current note."""
     if not (_PSYCOPG2_OK and os.environ.get("DATABASE_URL")):
@@ -11228,6 +11227,7 @@ def _latest_archived_prior(ticker: str, provider: str) -> dict | None:
     }
 
 
+@app.get("/api/report/{ticker}")
 def get_report(ticker: str, provider: str = "grok", as_stored: bool = False, model: str = "", request: Request = None):
     if request is not None and _request_is_demo(request):
         md = _demo_report_lookup(ticker)
