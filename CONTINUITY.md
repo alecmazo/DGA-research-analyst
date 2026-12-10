@@ -437,6 +437,7 @@ same repo is worked on the Mac mini at home, a laptop, and Railway deploys.
 | **Watchlists** | **`ui858-20261210-watchlists`** | The Boards page is named Watchlists. On this Mac, Run opens a menu and can run a GuruFocus watchlist or the companies checked in it. Compare opens in a wide window. Ask sits at the bottom of the local page. |
 | **Track boards run** | **`ui859-20261210-track-boards`** | On this Mac, Run can also open a track board and run every company in it, or the companies checked in that board. |
 | **Local target** | **`ui860-20261210-local-target`** | The DGA Value card adds a Local target from the saved local note. A local note with no frontier report is flagged on the local card and on the desk. The local page is named Local and scores the open models. |
+| **Report financials** | **`ui861-20261210-report-financials`** | Every local and frontier report ends with the annual Company Dashboard from Financials, using the same charts. |
 | **Railway Pro** | (hosting, no build bump) | Workspace is Pro as of 2026-10-22, upgraded from Hobby. Single-process start and malloc trim stay. |
 | **Mobile Markets news** | phone OTA `mobile-ui32-markets-news-20261015` (no WEB_BUILD_VERSION bump) | Earnings and Market Wire moved from Research to Markets. Daily Brief removed from Markets. Market Pulse is GET /api/market/pulse (Yahoo/Google RSS, no LLM), ranked by |day %|. Desktop unchanged. |
 | **Mobile podcasts** | phone OTA `mobile-ui33-podcast-shows-20261026` (no WEB_BUILD_VERSION bump) | The phone player has DGA HiTech and Systems Over Goals Daily. Each episode plays its own file. Daily rows show the episode title. |
@@ -647,4 +648,4 @@ On This Mac, the card under Compare builds a ten-name book from saved local note
 - UI: Saved Reports `vN` / Δ pills; report modal delta banner + thesis timeline; Financials Value Rank spark from `ticker_metric_snapshots`.
 - APIs: `GET /api/report/{ticker}/history`, `GET /api/report/{ticker}/version/{id}`.
 
-*Last updated: 2026-12-10 · Agent: Cursor · Built: `ui860-20261210-local-target` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui861-YYYYMMDD-slug`*
+*Last updated: 2026-12-10 · Agent: Cursor · Built: `ui861-20261210-report-financials` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui862-YYYYMMDD-slug`*

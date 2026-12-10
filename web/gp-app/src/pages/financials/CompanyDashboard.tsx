@@ -97,23 +97,27 @@ function ScoreTipBody({
 
 type Props = {
   ticker: string
-  setTicker: (t: string) => void
-  period: PeriodType
-  setPeriod: (p: PeriodType) => void
-  coverage: CoverageRow[]
-  onViewed: (tk: string) => void
+  setTicker?: (t: string) => void
+  period?: PeriodType
+  setPeriod?: (p: PeriodType) => void
+  coverage?: CoverageRow[]
+  onViewed?: (tk: string) => void
   reloadKey?: number
+  /** Read-only annual dashboard under a saved report. */
+  snapshot?: boolean
 }
 
 export function CompanyDashboard({
   ticker,
   setTicker,
-  period,
+  period = 'annual',
   setPeriod,
-  coverage,
+  coverage = [],
   onViewed,
   reloadKey = 0,
+  snapshot = false,
 }: Props) {
+  const shownPeriod: PeriodType = snapshot ? 'annual' : period
   const [input, setInput] = useState(ticker)
   const [dash, setDash] = useState<Dashboard | null>(null)
   const [loading, setLoading] = useState(false)
@@ -127,12 +131,12 @@ export function CompanyDashboard({
   } | null>(null)
   const loadGen = useRef(0)
   const activeTk = useRef('')
-  const activePeriod = useRef(period)
+  const activePeriod = useRef(shownPeriod)
   const forecastTries = useRef(0)
-  activePeriod.current = period
+  activePeriod.current = shownPeriod
 
   const load = useCallback(
-    async (tk: string, pt: PeriodType = period) => {
+    async (tk: string, pt: PeriodType = shownPeriod) => {
       const t = tk.trim().toUpperCase()
       if (!t) return
       const gen = ++loadGen.current
@@ -141,9 +145,9 @@ export function CompanyDashboard({
       setLoading(true)
       setErr(null)
       setRefreshMsg(null)
-      setTicker(t)
+      setTicker?.(t)
       setInput(t)
-      onViewed(t)
+      onViewed?.(t)
       try {
         const d = await api<Dashboard>(
           `/api/financials/${encodeURIComponent(t)}/dashboard?period_type=${encodeURIComponent(pt)}`,
@@ -155,10 +159,12 @@ export function CompanyDashboard({
           return
         }
         setDash(d)
-        try {
-          localStorage.setItem(LS_LAST_TICKER, t)
-        } catch {
-          /* ignore */
+        if (!snapshot) {
+          try {
+            localStorage.setItem(LS_LAST_TICKER, t)
+          } catch {
+            /* ignore */
+          }
         }
       } catch (e) {
         if (gen !== loadGen.current) return
@@ -168,7 +174,7 @@ export function CompanyDashboard({
         if (gen === loadGen.current) setLoading(false)
       }
     },
-    [period, setTicker, onViewed],
+    [shownPeriod, setTicker, onViewed, snapshot],
   )
 
   // Hollow forecast bars fill after Yahoo returns. One or two quiet refetches.
@@ -201,8 +207,10 @@ export function CompanyDashboard({
     return () => window.clearTimeout(timer)
   }, [dash, period])
 
-  // Initial restore from localStorage or soft AAPL (once)
+  // Initial restore from localStorage or soft AAPL (once).
+  // A report snapshot loads only the company in that report.
   useEffect(() => {
+    if (snapshot) return
     let last: string | null = null
     try {
       last = localStorage.getItem(LS_LAST_TICKER)
@@ -215,8 +223,16 @@ export function CompanyDashboard({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount only
   }, [])
 
-  // External ticker changes (chip click, screen, nightly) — skip initial empty
+  // External ticker changes (chip click, screen, nightly) — skip initial empty.
+  // A report snapshot follows the report ticker and stays on annual.
   useEffect(() => {
+    if (snapshot) {
+      const t = (ticker || '').trim().toUpperCase()
+      if (!t) return
+      setInput(t)
+      void load(t, 'annual')
+      return
+    }
     if (!ticker) return
     if (reloadKey === 0) return
     setInput(ticker)
@@ -228,6 +244,7 @@ export function CompanyDashboard({
   // already loaded — then reload once when the period actually changes.
   const skipPeriodLoad = useRef(true)
   useEffect(() => {
+    if (snapshot) return
     if (skipPeriodLoad.current) {
       skipPeriodLoad.current = false
       return
@@ -388,14 +405,14 @@ export function CompanyDashboard({
         <button
           type="button"
           className={period === 'annual' ? styles.segOn : styles.segBtn}
-          onClick={() => setPeriod('annual')}
+          onClick={() => setPeriod?.('annual')}
         >
           Annual
         </button>
         <button
           type="button"
           className={period === 'quarter' ? styles.segOn : styles.segBtn}
-          onClick={() => setPeriod('quarter')}
+          onClick={() => setPeriod?.('quarter')}
         >
           Quarterly
         </button>
@@ -413,9 +430,10 @@ export function CompanyDashboard({
 
   return (
     <CollapsibleCard
-      id="fin-dash-panel"
+      id={snapshot ? 'fin-dash-snapshot' : 'fin-dash-panel'}
       title="📊 Company Dashboard"
-      action={action}
+      badge={snapshot ? 'Annual' : undefined}
+      action={snapshot ? undefined : action}
       defaultOpen
       compact
     >
@@ -507,7 +525,8 @@ export function CompanyDashboard({
               </div>
               <div className={styles.targetsLine}>
                 Targets — Grok: {tg.grok != null ? `$${tg.grok}` : '—'} · Claude:{' '}
-                {tg.claude != null ? `$${tg.claude}` : '—'}
+                {tg.claude != null ? `$${tg.claude}` : '—'} · Local:{' '}
+                {tg.local != null ? `$${tg.local}` : '—'}
                 {tg.as_of && (
                   <>
                     <br />
@@ -539,14 +558,19 @@ export function CompanyDashboard({
                     </strong>
                   </>
                 )}{' '}
-                ·{' '}
-                <button
-                  type="button"
-                  className={styles.linkBtn}
-                  onClick={() => void refreshSec()}
-                >
-                  {refreshMsg || '↻ Refresh from SEC'}
-                </button>
+                {!snapshot && (
+                  <>
+                    {' '}
+                    ·{' '}
+                    <button
+                      type="button"
+                      className={styles.linkBtn}
+                      onClick={() => void refreshSec()}
+                    >
+                      {refreshMsg || '↻ Refresh from SEC'}
+                    </button>
+                  </>
+                )}
               </div>
               {dash.earnings_8k_pending_10q?.filed && (
                 <div className={styles.pendingBanner}>
@@ -737,14 +761,15 @@ export function CompanyDashboard({
                       <tr
                         key={p.ticker || i}
                         className={p.is_subject ? styles.subject : undefined}
-                        onClick={() =>
-                          p.ticker &&
-                          !p.is_subject &&
-                          void load(p.ticker, period)
-                        }
+                        onClick={() => {
+                          if (snapshot || !p.ticker || p.is_subject) return
+                          void load(p.ticker, shownPeriod)
+                        }}
                         style={{
                           cursor:
-                            p.ticker && !p.is_subject ? 'pointer' : undefined,
+                            !snapshot && p.ticker && !p.is_subject
+                              ? 'pointer'
+                              : undefined,
                         }}
                       >
                         <td>
@@ -798,8 +823,8 @@ export function CompanyDashboard({
               </div>
               <div className={styles.mutedSm}>
                 {pMeta.note ||
-                  'Sell-side style: same industry / business model + similar market-cap band.'}{' '}
-                Click a ticker to load its dashboard.
+                  'Sell-side style: same industry / business model + similar market-cap band.'}
+                {snapshot ? '' : ' Click a ticker to load its dashboard.'}
               </div>
             </div>
           )}

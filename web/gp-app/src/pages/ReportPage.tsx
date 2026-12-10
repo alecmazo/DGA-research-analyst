@@ -18,6 +18,7 @@ import { shortModelLabel } from '@/lib/localOllama'
 import { grokEarningsHref } from '@/lib/grokEarnings'
 import { renderMd, reportMarkdown } from '@/lib/md'
 import { PrintLetterhead } from '@/components/brand/PrintLetterhead'
+import { CompanyDashboard } from './financials/CompanyDashboard'
 import styles from './ReportPage.module.css'
 
 function fmtTarget(v: number | null | undefined) {
@@ -759,6 +760,11 @@ export function ReportPage() {
           <div className={styles.empty}>
             Report loaded but has no text content. Try another engine or re-run Analyze.
           </div>
+        )}
+        {ticker && (
+          <section className={styles.finAddendum} aria-label="Financials snapshot">
+            <CompanyDashboard ticker={ticker} snapshot />
+          </section>
         )}
       </div>
       <div className={styles.noPrint}>

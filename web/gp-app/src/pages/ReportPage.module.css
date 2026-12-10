@@ -442,14 +442,21 @@
 .body {
   flex: 1;
   overflow: auto;
-  padding: 18px 22px 40px;
-  max-width: 920px;
+  padding: 18px 16px 40px;
   width: 100%;
-  margin: 0 auto;
   box-sizing: border-box;
 }
 
+.finAddendum {
+  max-width: 1100px;
+  margin: 28px auto 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle, #e2e8f0);
+}
+
 .md {
+  max-width: 920px;
+  margin: 0 auto;
   font-family: var(--font-sans, Inter, system-ui, sans-serif);
   font-size: 13.5px;
   line-height: 1.6;
@@ -582,12 +589,16 @@
 }
 
 .empty {
+  max-width: 920px;
+  margin: 0 auto;
   color: var(--text-tertiary);
   font-size: 13px;
   padding: 24px 0;
 }
 
 .err {
+  max-width: 920px;
+  margin: 0 auto;
   padding: 12px 14px;
   border-radius: 8px;
   background: #fef2f2;
@@ -673,6 +684,13 @@
     width: 100% !important;
     margin: 0;
     padding: 10px 0 0;
+  }
+
+  .finAddendum {
+    break-before: page;
+    border-top: 0;
+    margin-top: 0;
+    padding-top: 0;
   }
 
   .md {

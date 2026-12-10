@@ -23,7 +23,7 @@ export function openReportWindow(ticker: string, provider = 'grok', model?: stri
   popup(
     url,
     name,
-    'width=1040,height=900,menubar=no,toolbar=no,location=no,status=no',
+    'width=1200,height=900,menubar=no,toolbar=no,location=no,status=no',
   )
 }
 
