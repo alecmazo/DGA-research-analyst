@@ -1438,6 +1438,9 @@ def _apply_sec_headers(request: Request, response):
 _PUBLIC_PATHS = {
     "/health", "/healthz", "/info", "/api/build", "/",
     "/api/auth/v2/login",   # email+password login is unauthenticated by design
+    # Finance Manager Bot files the Morning Note. Guarded by its own bearer
+    # token (FINANCE_MANAGER_BOT_TOKEN); the handler returns 403 without it.
+    "/api/finance-manager/briefing",
     # Free macro RSS wire — no PII, no LLM. Public so mobile never blanks
     # the Research card on a missing/expired JWT (common with v2-only sessions).
     "/api/v2/news/market-wire",
@@ -21064,6 +21067,45 @@ def start_daily_brief(background_tasks: BackgroundTasks, request: Request = None
         }
     background_tasks.add_task(_run_daily_brief, job_id)
     return _bjobs[job_id]
+
+
+@app.post("/api/finance-manager/briefing")
+async def post_finance_manager_briefing(request: Request):
+    """File the Finance Manager Bot's morning briefing for the Desk's Morning Note.
+
+    Auth: `Authorization: Bearer <FINANCE_MANAGER_BOT_TOKEN>` (constant-time
+    compare). 403 when the env var is unset or the token is wrong.
+    Body: {"markdown": "<plain text, <= 6000 chars>", "date_str": "YYYY-MM-DD"}.
+    Stored at kv_store key `finance_manager.daily_briefing`, which
+    GET /api/daily-brief/latest serves with source "Finance Manager Bot".
+    """
+    expected = os.environ.get("FINANCE_MANAGER_BOT_TOKEN", "")
+    auth = request.headers.get("authorization", "")
+    given = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+    if not expected or not hmac.compare_digest(
+            given.encode("utf-8"), expected.encode("utf-8")):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="JSON body required")
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="JSON object required")
+    markdown = body.get("markdown")
+    if not isinstance(markdown, str) or not markdown.strip():
+        raise HTTPException(status_code=400, detail="markdown is required")
+    markdown = markdown.strip()
+    if len(markdown) > 6000:
+        raise HTTPException(status_code=400, detail="markdown exceeds 6000 characters")
+    date_str = str(body.get("date_str") or "").strip()[:32]
+    payload = {
+        "markdown": markdown,
+        "date_str": date_str,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    if not _kv_put("finance_manager.daily_briefing", payload):
+        raise HTTPException(status_code=503, detail="Could not store the briefing")
+    return {"ok": True, "date_str": date_str, "chars": len(markdown)}
 
 
 @app.get("/api/daily-brief/latest")
