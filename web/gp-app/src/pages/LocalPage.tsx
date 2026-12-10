@@ -72,14 +72,16 @@ type PortfolioReview = {
   created_at?: string
 }
 
-type GfSummary = {
+type ListKind = 'gurufocus' | 'boards'
+
+type PickList = {
   id: string
   name?: string
   stock_count?: number
   is_overview?: boolean
 }
 
-type GfStock = {
+type PickStock = {
   symbol: string
   company?: string
 }
@@ -92,14 +94,16 @@ export function LocalPage() {
   const [stopping, setStopping] = useState(false)
   const [resumeHours, setResumeHours] = useState(DEFAULT_RESUME_HOURS)
   const [runOpen, setRunOpen] = useState(false)
-  const [gfOpen, setGfOpen] = useState(false)
-  const [gfLists, setGfLists] = useState<GfSummary[]>([])
-  const [gfListId, setGfListId] = useState('')
-  const [gfStocks, setGfStocks] = useState<GfStock[]>([])
-  const [gfLoading, setGfLoading] = useState(false)
-  const [gfErr, setGfErr] = useState<string | null>(null)
-  const [gfQuery, setGfQuery] = useState('')
-  const [gfChecked, setGfChecked] = useState<string[]>([])
+  const [listKind, setListKind] = useState<ListKind | null>(null)
+  const [pickLists, setPickLists] = useState<PickList[]>([])
+  const [pickListId, setPickListId] = useState('')
+  const [pickStocks, setPickStocks] = useState<PickStock[]>([])
+  const [pickLoading, setPickLoading] = useState(false)
+  const [pickErr, setPickErr] = useState<string | null>(null)
+  const [pickQuery, setPickQuery] = useState('')
+  const [pickChecked, setPickChecked] = useState<string[]>([])
+  const pickKind = useRef<ListKind | null>(null)
+  const pickCache = useRef<Partial<Record<ListKind, PickList[]>>>({})
   const stopDesk = useRef(false)
   const [progress, setProgress] = useState('')
   const [runErr, setRunErr] = useState<string | null>(null)
@@ -138,40 +142,51 @@ export function LocalPage() {
   }
 
   useEffect(() => {
-    if (!gfOpen || !gfListId) return
+    if (!listKind || !pickListId) return
+    const kind = listKind
+    const id = pickListId
     let alive = true
-    setGfLoading(true)
-    setGfErr(null)
-    setGfQuery('')
-    setGfChecked([])
-    void api<{ list?: { stocks?: { symbol?: string; company?: string }[] } }>(
-      `/api/v2/builder/gurufocus/${encodeURIComponent(gfListId)}`,
-    )
+    setPickLoading(true)
+    setPickErr(null)
+    setPickQuery('')
+    setPickChecked([])
+    const path =
+      kind === 'gurufocus'
+        ? `/api/v2/builder/gurufocus/${encodeURIComponent(id)}`
+        : `/api/v2/builder/lists/${encodeURIComponent(id)}?members=1`
+    void api<{
+      list?: { stocks?: { symbol?: string; company?: string }[] }
+      rows?: { ticker?: string; name?: string }[]
+    }>(path)
       .then((data) => {
         if (!alive) return
+        const incoming =
+          kind === 'gurufocus'
+            ? (data.list?.stocks || []).map((row) => ({ symbol: row.symbol, company: row.company }))
+            : (data.rows || []).map((row) => ({ symbol: row.ticker, company: row.name }))
         const seen = new Set<string>()
-        const stocks: GfStock[] = []
-        for (const row of data.list?.stocks || []) {
+        const stocks: PickStock[] = []
+        for (const row of incoming) {
           const symbol = (row.symbol || '').trim().toUpperCase()
           if (!symbol || seen.has(symbol)) continue
           seen.add(symbol)
           stocks.push({ symbol, company: row.company })
         }
         stocks.sort((a, b) => a.symbol.localeCompare(b.symbol))
-        setGfStocks(stocks)
+        setPickStocks(stocks)
       })
       .catch((e) => {
         if (!alive) return
-        setGfStocks([])
-        setGfErr(e instanceof Error ? e.message : 'Could not load that watchlist')
+        setPickStocks([])
+        setPickErr(e instanceof Error ? e.message : 'Could not load that list')
       })
       .finally(() => {
-        if (alive) setGfLoading(false)
+        if (alive) setPickLoading(false)
       })
     return () => {
       alive = false
     }
-  }, [gfOpen, gfListId])
+  }, [listKind, pickListId])
 
   const loadStatus = useCallback(() => {
     void Promise.all([
@@ -572,29 +587,75 @@ export function LocalPage() {
     }
   }
 
-  const openGuruFocus = async () => {
+  const emptyPickMessage = (kind: ListKind) =>
+    kind === 'boards' ? 'No track boards are on the desk.' : 'No GuruFocus watchlists are on the desk.'
+
+  const loadPickLists = async (kind: ListKind): Promise<PickList[]> => {
+    if (kind === 'gurufocus') {
+      const data = await api<{ lists?: PickList[] }>('/api/v2/builder/gurufocus')
+      return Array.isArray(data.lists) ? data.lists : []
+    }
+    const data = await api<{ lists?: { id?: string; name?: string; n_tickers?: number }[] }>(
+      '/api/v2/builder/lists',
+    )
+    return (data.lists || [])
+      .filter((row) => row.id)
+      .map((row) => ({
+        id: row.id as string,
+        name: row.name || 'Board',
+        stock_count: row.n_tickers,
+      }))
+  }
+
+  const openPick = async (kind: ListKind) => {
+    pickKind.current = kind
     setRunOpen(false)
-    setGfOpen(true)
-    setGfErr(null)
-    if (gfLists.length) return
-    setGfLoading(true)
+    setListKind(kind)
+    setPickErr(null)
+    const cached = pickCache.current[kind]
+    if (cached) {
+      setPickLists(cached)
+      const keep = kind === listKind && cached.some((row) => row.id === pickListId)
+      const next = keep
+        ? pickListId
+        : (cached.find((row) => !row.is_overview) || cached[0])?.id || ''
+      if (next !== pickListId) {
+        setPickStocks([])
+        setPickChecked([])
+        setPickQuery('')
+      }
+      setPickListId(next)
+      if (!cached.length) {
+        setPickErr(emptyPickMessage(kind))
+        setPickLoading(false)
+      }
+      return
+    }
+    setPickLoading(true)
+    setPickLists([])
+    setPickStocks([])
+    setPickChecked([])
+    setPickQuery('')
+    setPickListId('')
     try {
-      const data = await api<{ lists?: GfSummary[] }>('/api/v2/builder/gurufocus')
-      const lists = Array.isArray(data.lists) ? data.lists : []
-      setGfLists(lists)
+      const lists = await loadPickLists(kind)
+      if (pickKind.current !== kind) return
+      pickCache.current[kind] = lists
+      setPickLists(lists)
       const first = lists.find((row) => !row.is_overview) || lists[0]
-      if (first) setGfListId(first.id)
+      if (first) setPickListId(first.id)
       else {
-        setGfErr('No GuruFocus watchlists are on the desk.')
-        setGfLoading(false)
+        setPickErr(emptyPickMessage(kind))
+        setPickLoading(false)
       }
     } catch (e) {
-      setGfErr(e instanceof Error ? e.message : 'Could not load the GuruFocus watchlists')
-      setGfLoading(false)
+      if (pickKind.current !== kind) return
+      setPickErr(e instanceof Error ? e.message : 'Could not load the lists')
+      setPickLoading(false)
     }
   }
 
-  const runGuruFocus = async (tickers: string[]) => {
+  const runPicked = async (tickers: string[]) => {
     if (running) return
     const unique = [...new Set(tickers.map((tk) => tk.trim().toUpperCase()).filter(Boolean))]
     if (!unique.length) {
@@ -603,8 +664,10 @@ export function LocalPage() {
     }
     const models = researchModelList()
     const modelNames = models.map((model) => shortModelLabel(model)).join(', ')
-    const listName = gfLists.find((row) => row.id === gfListId)?.name || 'that watchlist'
-    const every = unique.length === gfStocks.length
+    const board = listKind === 'boards'
+    const listName =
+      pickLists.find((row) => row.id === pickListId)?.name || (board ? 'that board' : 'that watchlist')
+    const every = unique.length === pickStocks.length
     const scope = every
       ? `every company in ${listName}`
       : `${unique.length} selected ${unique.length === 1 ? 'company' : 'companies'} from ${listName}`
@@ -669,14 +732,15 @@ export function LocalPage() {
     }
   }
 
-  const gfNeedle = gfQuery.trim().toUpperCase()
-  const gfVisible = gfNeedle
-    ? gfStocks.filter(
+  const pickNeedle = pickQuery.trim().toUpperCase()
+  const pickVisible = pickNeedle
+    ? pickStocks.filter(
         (row) =>
-          row.symbol.includes(gfNeedle) || (row.company || '').toUpperCase().includes(gfNeedle),
+          row.symbol.includes(pickNeedle) || (row.company || '').toUpperCase().includes(pickNeedle),
       )
-    : gfStocks
-  const gfListName = gfLists.find((row) => row.id === gfListId)?.name || 'Watchlist'
+    : pickStocks
+  const pickListName = pickLists.find((row) => row.id === pickListId)?.name || (listKind === 'boards' ? 'Board' : 'Watchlist')
+  const pickBoards = listKind === 'boards'
 
   return (
     <div className={page.page}>
@@ -838,55 +902,69 @@ export function LocalPage() {
                   type="button"
                   role="menuitem"
                   disabled={!online || running || stopping}
-                  onClick={() => void openGuruFocus()}
+                  onClick={() => void openPick('gurufocus')}
                 >
                   GuruFocus watchlist
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={!online || running || stopping}
+                  onClick={() => void openPick('boards')}
+                >
+                  Track boards
                 </button>
               </div>
             </details>
           )}
         </div>
-        {gfOpen && (
+        {listKind && (
           <div className={styles.gfPick}>
             <div className={styles.row}>
-              <strong>GuruFocus watchlists</strong>
-              <Button size="sm" onClick={() => setGfOpen(false)}>
+              <strong>{pickBoards ? 'Track boards' : 'GuruFocus watchlists'}</strong>
+              <Button
+                size="sm"
+                onClick={() => {
+                  pickKind.current = null
+                  setListKind(null)
+                }}
+              >
                 Close
               </Button>
             </div>
             <select
-              aria-label="GuruFocus watchlist"
-              value={gfListId}
-              disabled={gfLoading || running}
-              onChange={(e) => setGfListId(e.target.value)}
+              aria-label={pickBoards ? 'Track board' : 'GuruFocus watchlist'}
+              value={pickListId}
+              disabled={pickLoading || running}
+              onChange={(e) => setPickListId(e.target.value)}
             >
-              {gfLists.length === 0 && <option value="">Loading watchlists…</option>}
-              {gfLists.map((row) => (
+              {pickLists.length === 0 && <option value="">{pickBoards ? 'Loading boards…' : 'Loading watchlists…'}</option>}
+              {pickLists.map((row) => (
                 <option key={row.id} value={row.id}>
-                  {row.name || 'Watchlist'}
+                  {row.name || (pickBoards ? 'Board' : 'Watchlist')}
                   {row.stock_count != null ? ` · ${row.stock_count}` : ''}
                 </option>
               ))}
             </select>
             <input
               className={styles.gfSearch}
-              value={gfQuery}
+              value={pickQuery}
               aria-label="Find a company"
               placeholder="Find a ticker or company"
-              onChange={(e) => setGfQuery(e.target.value)}
+              onChange={(e) => setPickQuery(e.target.value)}
             />
             <div className={styles.gfStocks}>
-              {gfVisible.length === 0 && (
-                <p className={styles.meta}>{gfLoading ? 'Loading companies…' : 'No companies match.'}</p>
+              {pickVisible.length === 0 && (
+                <p className={styles.meta}>{pickLoading ? 'Loading companies…' : 'No companies match.'}</p>
               )}
-              {gfVisible.map((row) => (
+              {pickVisible.map((row) => (
                 <label key={row.symbol}>
                   <input
                     type="checkbox"
-                    checked={gfChecked.includes(row.symbol)}
+                    checked={pickChecked.includes(row.symbol)}
                     disabled={running}
                     onChange={() =>
-                      setGfChecked((prev) =>
+                      setPickChecked((prev) =>
                         prev.includes(row.symbol)
                           ? prev.filter((symbol) => symbol !== row.symbol)
                           : [...prev, row.symbol],
@@ -902,36 +980,36 @@ export function LocalPage() {
               <Button
                 size="sm"
                 variant="primary"
-                disabled={!online || running || gfLoading || gfStocks.length === 0}
-                onClick={() => void runGuruFocus(gfStocks.map((row) => row.symbol))}
+                disabled={!online || running || pickLoading || pickStocks.length === 0}
+                onClick={() => void runPicked(pickStocks.map((row) => row.symbol))}
               >
-                {`Run this watchlist (${gfStocks.length})`}
+                {pickBoards ? `Run this board (${pickStocks.length})` : `Run this watchlist (${pickStocks.length})`}
               </Button>
               <Button
                 size="sm"
-                disabled={!online || running || gfChecked.length === 0}
-                onClick={() => void runGuruFocus(gfChecked)}
+                disabled={!online || running || pickChecked.length === 0}
+                onClick={() => void runPicked(pickChecked)}
               >
-                {`Run selected (${gfChecked.length})`}
+                {`Run selected (${pickChecked.length})`}
               </Button>
               <Button
                 size="sm"
-                disabled={running || gfVisible.length === 0}
+                disabled={running || pickVisible.length === 0}
                 onClick={() =>
-                  setGfChecked((prev) => [...new Set([...prev, ...gfVisible.map((row) => row.symbol)])])
+                  setPickChecked((prev) => [...new Set([...prev, ...pickVisible.map((row) => row.symbol)])])
                 }
               >
                 Select visible
               </Button>
-              <Button size="sm" disabled={running || gfChecked.length === 0} onClick={() => setGfChecked([])}>
+              <Button size="sm" disabled={running || pickChecked.length === 0} onClick={() => setPickChecked([])}>
                 Clear
               </Button>
             </div>
             <p className={styles.meta}>
-              {gfListName} runs one company at a time on the models picked above. Select visible checks the
+              {pickListName} runs one company at a time on the models picked above. Select visible checks the
               companies in the filter. Run selected runs only the checks.
             </p>
-            {gfErr && <p className={styles.warn}>{gfErr}</p>}
+            {pickErr && <p className={styles.warn}>{pickErr}</p>}
           </div>
         )}
         <p className={styles.meta}>

@@ -79,7 +79,7 @@ If two agents need the same file:
 | **Grok** | — | free | 2026-07-13 | Shipped Option 4 volume LLM harness + Desk feeds. Paths released. |
 | **Fable** | — | free | — | Safe to take next assigned work; pull `main` first. |
 | **Claude/Opus** | — | free | — | Historical builder of much of GP/LP/app; treat large existing surfaces as shared heritage. |
-| **Cursor** | — | free | 2026-12-10 | Watchlists rename, local GuruFocus run menu, Compare window, Ask at the bottom. Claims released. |
+| **Cursor** | — | free | 2026-12-10 | Local Run can open a track board the same way it opens a GuruFocus watchlist. Claims released. |
 
 ---
 
@@ -132,6 +132,7 @@ Human greenlit high-ROI package: **GP → mobile research → LP**, light termin
 | 2026-12-10 | Cursor → all | **ui856-20261210-report-body.** The report route returns the note again. Ticket SUP_20261210_2c81a5c0. Claims released. |
 | 2026-12-10 | Cursor → all | **ui857-20261210-local-report.** A local note opens on its own database read. The page retries once if the browser drops the request. Ticket SUP_20261210_6965b788. Claims released. |
 | 2026-12-10 | Cursor → all | **ui858-20261210-watchlists.** The Boards page is named Watchlists. On this Mac, Run opens a menu and can run a GuruFocus watchlist or the companies checked in it. Compare opens in a wide window. Ask sits at the bottom of the local page. Claims released. |
+| 2026-12-10 | Cursor → all | **ui859-20261210-track-boards.** On this Mac, Run can open a track board and run every company in it, or the companies checked in that board. Claims released. |
 
 ---
 

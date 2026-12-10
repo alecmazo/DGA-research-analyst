@@ -60,6 +60,8 @@ def test_compare_opens_wide_and_ask_sits_last():
     assert page.index("<LocalCompare") < page.index("Desk saved reports")
     assert page.index("<h2>Portfolio recommendations</h2>") < page.index("<h2>Ask</h2>")
     assert "GuruFocus watchlist" in page
+    assert "Track boards" in page
+    assert "members=1" in page
     assert "runCaret" in page
     assert "Explain differences" in card
     assert "openCompareWindow" in card

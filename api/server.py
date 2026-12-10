@@ -9245,7 +9245,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui858-20261210-watchlists"
+WEB_BUILD_VERSION = "ui859-20261210-track-boards"
 
 
 @app.get("/api/build")
@@ -15628,6 +15628,30 @@ def _builder_list_tickers(list_id: str, lp_id: str) -> list[str]:
     return [r["ticker"] for r in _builder_list_ticker_rows(list_id, lp_id)]
 
 
+def _builder_list_members(list_id: str, lp_id: str) -> dict:
+    """Tickers and company names for one track board.
+
+    The local Run menu uses this to choose companies. It does not quote the
+    board or write a snapshot.
+    """
+    rows = _builder_list_ticker_rows(list_id, lp_id)
+    names: dict = {}
+    try:
+        tickers = [r["ticker"] for r in rows]
+        meta_map = _db_meta(tickers) if tickers else {}
+        for tk in tickers:
+            meta = meta_map.get(tk) or {}
+            nm = meta.get("name") or meta.get("entity_name") or ""
+            if nm:
+                names[tk] = nm
+    except Exception as e:
+        print(f"[builder-lists] members {list_id}: {e!s:.100}", flush=True)
+    return {
+        "ok": True,
+        "rows": [{"ticker": r["ticker"], "name": names.get(r["ticker"]) or ""} for r in rows],
+    }
+
+
 def _builder_close_on_or_before(ticker: str, day_iso: str) -> float | None:
     """Session close on `day_iso` (YYYY-MM-DD), or last prior session if holiday/weekend.
 
@@ -16814,6 +16838,8 @@ def builder_list_board_get(list_id: str, request: Request):
     claims = _claims_or_401(request)
     lp_id = claims.get("lp_id") or claims.get("sub") or "gp"
     _ensure_builder_lists_tables()
+    if request.query_params.get("members") == "1":
+        return _builder_list_members(list_id, lp_id)
     return _builder_list_board(list_id, lp_id)
 
 
