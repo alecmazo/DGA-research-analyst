@@ -478,6 +478,63 @@
   white-space: nowrap;
 }
 
+.modelTableWrap {
+  overflow: auto;
+}
+
+.modelTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.modelTable th {
+  text-align: left;
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+  padding: 0 6px 6px 0;
+}
+
+.modelTable td {
+  vertical-align: top;
+  padding: 8px 6px 8px 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.modelTable strong,
+.modelOn,
+.modelOff,
+.modelUse {
+  display: block;
+}
+
+.modelOn {
+  color: #1f8a4c;
+  font-size: 11px;
+  margin-top: 2px;
+}
+
+.modelOff {
+  color: var(--text-tertiary);
+  font-size: 11px;
+  margin-top: 2px;
+}
+
+.modelUse {
+  color: var(--text-secondary);
+  margin-top: 4px;
+  line-height: 1.35;
+}
+
+.modelScore {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  text-align: right;
+  width: 3.2rem;
+}
+
 .card textarea {
   width: 100%;
   resize: vertical;

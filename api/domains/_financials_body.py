@@ -5666,6 +5666,85 @@ def _schedule_dash_forecast(tk: str, pt: str, args: dict) -> None:
     threading.Thread(target=_run, daemon=True, name=f"fin-fwd-{tk}").start()
 
 
+def _dash_local_target(tk: str):
+    """12-month target from a saved local note. GPT-oss wins when it has one.
+
+    DGA Value stays the mean of the Grok and Claude targets. This number is
+    only a line on that card.
+    """
+    if not (_PSYCOPG2_OK and os.environ.get("DATABASE_URL")):
+        return None
+    try:
+        with _fund_conn() as conn, conn.cursor(cursor_factory=_RealDictCursor) as cur:
+            cur.execute(
+                """SELECT local_price_target, local_upside_pct, local_rating,
+                          local_model, local_runs, report_md_local,
+                          local_generated_at, local_report_date
+                     FROM analyst_reports
+                    WHERE ticker=%s AND archived IS NOT TRUE
+                    LIMIT 1""",
+                (tk,),
+            )
+            row = cur.fetchone()
+    except Exception as exc:
+        print(f"[fin-dash] local target {tk}: {exc!s:.120}", flush=True)
+        return None
+    if not row:
+        return None
+    try:
+        views = _local_saved_views(dict(row))
+    except Exception:
+        views = []
+
+    def _pt(view) -> float | None:
+        try:
+            value = float(view.get("price_target"))
+        except (TypeError, ValueError):
+            return None
+        return value if value > 0 else None
+
+    oss = other = None
+    for view in views:
+        value = _pt(view)
+        if value is None:
+            continue
+        model = str(view.get("model") or "").lower()
+        if "gpt-oss" in model:
+            if oss is None:
+                oss = value
+        elif other is None:
+            other = value
+    if oss is not None:
+        return oss
+    if other is not None:
+        return other
+    stored = _dash_f(row.get("local_price_target"))
+    return stored if stored and stored > 0 else None
+
+
+def _with_local_target(body: dict, tk: str) -> dict:
+    """Put Local target on the DGA Value card, after Grok and Claude."""
+    if not isinstance(body, dict) or not body.get("ok"):
+        return body
+    pt = _dash_local_target(tk)
+    targets = dict(body.get("targets") or {})
+    targets["local"] = round(float(pt), 2) if pt else None
+    body["targets"] = targets
+    valuation = [
+        a for a in (body.get("valuation") or [])
+        if (a or {}).get("label") != "Local target"
+    ]
+    if pt:
+        item = {"label": "Local target", "value": round(float(pt), 2), "kind": "target"}
+        insert_at = len(valuation)
+        for i, anchor in enumerate(valuation):
+            if (anchor or {}).get("label") in ("Grok target", "Claude target"):
+                insert_at = i + 1
+        valuation.insert(insert_at, item)
+    body["valuation"] = valuation
+    return body
+
+
 @app.get("/api/financials/{ticker}/dashboard")
 def financials_dashboard(ticker: str, request: Request, period_type: str = "annual"):
     """Chart-ready company dashboard: fundamentals series, ROIC/WACC, DGA Score,
@@ -5691,7 +5770,7 @@ def financials_dashboard(ticker: str, request: Request, period_type: str = "annu
             body["price"] = move["price"]
         body["price_change"] = move["price_change"]
         body["price_change_pct"] = move["price_change_pct"]
-        return body
+        return _with_local_target(body, tk)
 
     # One store read (was 3× SELECT *). Split + annual de-dupe in process.
     raw_all = [r for r in _fin_rows_for_ticker(tk, "all")]
@@ -6122,6 +6201,7 @@ def financials_dashboard(ticker: str, request: Request, period_type: str = "annu
                     "chart and EV is borrowings + leases (Yahoo/GuruFocus convention)."
                 ),
             }}
+    payload = _with_local_target(payload, tk)
     try:
         _FIN_DASH_CACHE[dash_ck] = (time.time(), payload)
     except Exception:

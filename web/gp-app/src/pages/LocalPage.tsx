@@ -17,6 +17,7 @@ import {
   type OllamaStart,
 } from '@/lib/localOllama'
 import { LocalBook } from '@/components/local/LocalBook'
+import { LocalModelGuide } from '@/components/local/LocalModelGuide'
 import { LocalCompare } from '@/components/local/LocalCompare'
 import { LocalDcf } from '@/components/local/LocalDcf'
 import { LocalModelPick, useLocalModelChoice } from '@/components/local/LocalModelPick'
@@ -747,7 +748,7 @@ export function LocalPage() {
       <header className={styles.head}>
         <div>
           <p className={page.kicker}>This Mac only</p>
-          <h1 className={page.h1}>Local model</h1>
+          <h1 className={page.h1}>Local</h1>
         </div>
         {online ? (
           <div className={styles.status} title={status?.message || ''}>
@@ -1031,6 +1032,7 @@ export function LocalPage() {
         model={askModel.picked[0] || LOCAL_MODEL}
       />
       <LocalBook online={online} />
+      <LocalModelGuide />
       </div>
       <div className={`${styles.pair} ${styles.saved}`}>
         <Panel title="Desk saved reports" badge="frontier" flush collapsible className={styles.saved}>

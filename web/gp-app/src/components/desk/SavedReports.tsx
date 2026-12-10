@@ -110,6 +110,8 @@ export function SavedReports({
   const [busyTk, setBusyTk] = useState<string | null>(null)
   const [sortKey, setSortKey] = useState<'recent' | 'upside'>('recent')
   const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc')
+  const [frontierTickers, setFrontierTickers] = useState<Set<string> | null>(null)
+  const [localOnly, setLocalOnly] = useState<SavedReport[]>([])
 
   const openRep = (ticker: string, model?: string) => {
     openReportWindow(ticker, local ? 'local' : 'grok', model)
@@ -118,11 +120,23 @@ export function SavedReports({
   const load = useCallback(async () => {
     setErr(null)
     try {
-      const list = await api<SavedReport[]>(local ? '/api/local/reports' : '/api/reports')
+      const [list, other] = await Promise.all([
+        api<SavedReport[]>(local ? '/api/local/reports' : '/api/reports'),
+        api<SavedReport[]>(local ? '/api/reports' : '/api/local/reports').catch(() => [] as SavedReport[]),
+      ])
       if (!Array.isArray(list)) {
         throw new Error('Saved reports did not return a list')
       }
       setReports(list)
+      const otherRows = Array.isArray(other) ? other : []
+      if (local) {
+        setFrontierTickers(new Set(otherRows.map((row) => (row.ticker || '').toUpperCase()).filter(Boolean)))
+        setLocalOnly([])
+      } else {
+        const covered = new Set(list.map((row) => (row.ticker || '').toUpperCase()).filter(Boolean))
+        setFrontierTickers(covered)
+        setLocalOnly(otherRows.filter((row) => row.ticker && !covered.has(row.ticker.toUpperCase())))
+      }
       // Day-% comes from the shared quote clock / list seed prices.
       // Fan-out of 104 /api/quotes here used to pin the one uvicorn worker.
     } catch (e) {
@@ -234,8 +248,54 @@ export function SavedReports({
     }
   }
 
+  const needsFrontier = local
+    ? reports.filter((row) => frontierTickers != null && !frontierTickers.has((row.ticker || '').toUpperCase()))
+    : []
+  const gapRows = [...localOnly].sort((a, b) => {
+    const up = (row: SavedReport) => {
+      const view = (row.local_views || [])[0]
+      const n = view?.upside_pct ?? row.upside_pct
+      return n == null || Number.isNaN(Number(n)) ? -Infinity : Number(n)
+    }
+    return up(b) - up(a)
+  })
+
   const table = (
     <>
+      {!local && gapRows.length > 0 && (
+        <div className={styles.frontierGap}>
+          <div className={styles.frontierGapHead}>
+            {gapRows.length} local {gapRows.length === 1 ? 'note has' : 'notes have'} no frontier report.
+            Run a paid model on these.
+          </div>
+          <div className={styles.frontierGapList}>
+            {gapRows.map((row) => {
+              const view = (row.local_views || [])[0]
+              const pt = view?.price_target ?? row.price_target
+              const up = view?.upside_pct ?? row.upside_pct
+              return (
+                <button
+                  key={row.ticker}
+                  type="button"
+                  className={styles.frontierChip}
+                  title="No Grok, Claude, Kimi, or DeepSeek report. Open Analyze for this ticker."
+                  onClick={() => onAnalyze?.(row.ticker)}
+                >
+                  <strong>{row.ticker}</strong>
+                  {view?.rating || row.rating ? ` ${view?.rating || row.rating}` : ''}
+                  {pt != null ? ` ${fmtTgt(Number(pt))}` : ''}
+                  {up != null ? ` ${fmtPct(Number(up))}` : ''}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+      {local && needsFrontier.length > 0 && (
+        <p className={styles.frontierNote}>
+          {needsFrontier.length} of these have no frontier report on the desk. Those are the names for a paid model.
+        </p>
+      )}
       <div className={styles.reportsToolbar}>
         <span className={styles.metaDim}>
           {loading ? '…' : `${sorted.length} reports`} · click opens new window
@@ -374,6 +434,14 @@ export function SavedReports({
                           <span title={rep.last_attempt_error || 'Failed'}>❌</span>
                         ) : null}
                         <span className={styles.repTk}>{rep.ticker}</span>
+                        {local && frontierTickers != null && !frontierTickers.has(rep.ticker.toUpperCase()) && (
+                          <span
+                            className={`${styles.pill} ${styles.pillFrontier}`}
+                            title="No frontier report on the desk. Worth a paid Grok or Claude run."
+                          >
+                            Frontier
+                          </span>
+                        )}
                         {rep.gamma_url ? (
                           <a
                             href={rep.gamma_url}

@@ -162,7 +162,12 @@ export type Dashboard = {
   rating?: string | null
   dga_value?: number | null
   verdict?: string | null
-  targets?: { grok?: number | null; claude?: number | null; as_of?: string | null }
+  targets?: {
+    grok?: number | null
+    claude?: number | null
+    local?: number | null
+    as_of?: string | null
+  }
   key_metrics?: Record<string, number | null | undefined> & {
     pe_basis?: string
     market_cap?: number | null

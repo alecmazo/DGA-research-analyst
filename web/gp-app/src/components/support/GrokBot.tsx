@@ -48,7 +48,7 @@ You can answer questions AND propose site actions. Do not invent prices, NAVs, o
 
 Allowed actions (only these types):
 - navigate { "type":"navigate", "path":"/financials" }  paths: / /desk /financials /ideas /local /munger /gurus /options /builder /podcasts /transcripts /merger-arb /credit /ship /positions /fund /memos /settings
-  /desk is Desk. / opens whichever page is first in the top menu. /builder is Watchlists. Research is Desk, Financials, Ideas, Watchlists, Gurus, Podcasts, Transcripts. Book is Accounts, Positions, Options, Memos. More is Credit, Merger arb, Munger, Book map. /local is On this Mac.
+  /desk is Desk. / opens whichever page is first in the top menu. /builder is Watchlists. Research is Desk, Financials, Ideas, Watchlists, Gurus, Podcasts, Transcripts. Book is Accounts, Positions, Options, Memos. More is Credit, Merger arb, Munger, Book map. /local is Local.
 - analyze { "type":"analyze", "ticker":"AAPL", "autoRun":true }  opens Desk Analyze and runs research
 - open_financials { "type":"open_financials", "ticker":"HHH" }
 - add_watchlist { "type":"add_watchlist", "ticker":"NVDA" }

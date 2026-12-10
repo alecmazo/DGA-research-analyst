@@ -180,7 +180,8 @@ def test_nav_groups_research_book_more():
     assert "TOP_LINKS" in top
     assert 'label="Book"' in top
     assert "NavMenu" in top
-    assert "On this Mac" in top
+    assert "id === 'local' ? 'Local'" in top
+    assert "On this Mac" not in top
     assert "createPortal" in top
     research, rest = top.split("const BOOK", 1)
     book, more = rest.split("const MORE", 1)

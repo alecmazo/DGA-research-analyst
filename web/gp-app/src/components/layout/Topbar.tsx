@@ -614,7 +614,7 @@ export function Topbar({ user, build }: Props) {
               )
             }
             const link = TOP_LINKS.find((it) => navIdFor(it.to) === id)
-            const label = id === 'local' ? 'On this Mac' : link?.label || id
+            const label = id === 'local' ? 'Local' : link?.label || id
             const to =
               id === 'desk' ? (home === '/desk' ? '/' : '/desk') : id === 'local' ? '/local' : link?.to || '/'
             const active =

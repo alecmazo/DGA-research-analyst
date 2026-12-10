@@ -753,6 +753,54 @@
   color: #fff;
 }
 
+.pillFrontier {
+  background: #d97706;
+  color: #fff;
+}
+
+.frontierGap {
+  padding: 8px 10px 6px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.frontierGapHead {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+}
+
+.frontierGapList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 132px;
+  overflow: auto;
+}
+
+.frontierChip {
+  font: inherit;
+  font-size: 12px;
+  border: 1px solid #d97706;
+  background: #fff7ed;
+  color: #9a3412;
+  border-radius: 999px;
+  padding: 3px 8px;
+  cursor: pointer;
+}
+
+.frontierChip strong {
+  font-weight: 750;
+}
+
+.frontierNote {
+  margin: 0;
+  padding: 8px 10px 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
 .pillGhost {
   background: transparent;
   border: 1px solid var(--border-default);

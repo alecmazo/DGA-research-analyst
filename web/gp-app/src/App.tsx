@@ -114,7 +114,7 @@ function LocalMacPage() {
       <div className={styles.boot}>
         <div className={styles.bootCard}>
           <div className={styles.mark}>DGA</div>
-          <h1>On this Mac</h1>
+          <h1>Local</h1>
           <p>
             {onMac === null
               ? 'Checking this Mac…'
@@ -125,7 +125,7 @@ function LocalMacPage() {
     )
   }
   return (
-    <LazyPage label="Local model">
+    <LazyPage label="Local">
       <LocalPage />
     </LazyPage>
   )
