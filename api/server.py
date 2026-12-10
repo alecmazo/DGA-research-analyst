@@ -9242,7 +9242,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui854-20261210-model-cards"
+WEB_BUILD_VERSION = "ui855-20261210-thesis-continuity"
 
 
 @app.get("/api/build")
@@ -11187,6 +11187,47 @@ def list_jobs():
 
 
 @app.get("/api/report/{ticker}")
+def _latest_archived_prior(ticker: str, provider: str) -> dict | None:
+    """Newest archived rating and target for this engine. Not the current note."""
+    if not (_PSYCOPG2_OK and os.environ.get("DATABASE_URL")):
+        return None
+    try:
+        conn = psycopg2.connect(os.environ["DATABASE_URL"], **_pg_connect_kwargs())
+        conn.autocommit = True
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT rating, price_target, generated_at
+                  FROM analyst_report_versions
+                 WHERE ticker=%s AND provider=%s
+                 ORDER BY generated_at DESC
+                 LIMIT 1
+                """,
+                ((ticker or "").upper(), (provider or "grok").lower()),
+            )
+            row = cur.fetchone()
+        conn.close()
+    except Exception:
+        return None
+    if not row or (row[0] is None and row[1] is None):
+        return None
+    when = ""
+    try:
+        when = row[2].strftime("%Y-%m-%d") if row[2] is not None else ""
+    except Exception:
+        when = str(row[2] or "")[:10]
+    try:
+        pt = float(row[1]) if row[1] is not None else None
+    except (TypeError, ValueError):
+        pt = None
+    return {
+        "rating": row[0],
+        "price_target": pt,
+        "asof": when,
+        "generated_hint": when,
+    }
+
+
 def get_report(ticker: str, provider: str = "grok", as_stored: bool = False, model: str = "", request: Request = None):
     if request is not None and _request_is_demo(request):
         md = _demo_report_lookup(ticker)
@@ -11369,6 +11410,28 @@ def get_report(ticker: str, provider: str = "grok", as_stored: bool = False, mod
                     pass
         except Exception as e:
             print(f"[report] {ticker}: live cover price: {e!s:.120}", flush=True)
+        try:
+            md_now = payload.get("report_md") or ""
+            prov_now = (payload.get("provider") or provider or "grok").lower()
+            if md_now and "Thesis Continuity vs Prior DGA Report" not in md_now:
+                prior = _latest_archived_prior(payload.get("ticker") or ticker, prov_now)
+                if prior:
+                    try:
+                        summary = analyst.extract_summary_from_report(md_now) or {}
+                    except Exception:
+                        summary = {}
+                    if payload.get("rating"):
+                        summary["rating"] = payload.get("rating")
+                    if payload.get("price_target") is not None:
+                        summary["price_target"] = payload.get("price_target")
+                    try:
+                        thesis = analyst.extract_thesis_snippet(md_now, max_chars=500)
+                    except Exception:
+                        thesis = ""
+                    section = analyst.what_changed_section(prior, summary, thesis)
+                    payload["report_md"] = analyst.insert_thesis_continuity(md_now, section)
+        except Exception as e:
+            print(f"[report] {ticker}: thesis continuity: {e!s:.120}", flush=True)
         return payload
 
     def _iso(v):

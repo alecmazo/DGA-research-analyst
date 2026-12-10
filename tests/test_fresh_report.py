@@ -5,12 +5,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _load(path: str, name: str):
+def _load(path: str, name: str, extra: dict | None = None):
     src = (ROOT / path).read_text()
     tree = ast.parse(src)
     for node in tree.body:
         if isinstance(node, ast.FunctionDef) and node.name == name:
-            ns: dict = {}
+            ns: dict = dict(extra or {})
             exec(compile(ast.Module(body=[node], type_ignores=[]), name, "exec"), ns)
             return ns[name]
     raise AssertionError(f"{name} missing from {path}")
@@ -22,7 +22,7 @@ def test_prior_note_is_not_pasted_into_the_prompt():
     impl = src.split("def _analyze_ticker_impl", 1)[1].split("\ndef ", 1)[0]
     assert "format_prior_thesis_block" not in impl
     assert "prior note kept out of the prompt" in impl
-    assert "What changed since the last report" in impl
+    assert "insert_thesis_continuity" in impl
 
 
 def test_what_changed_compares_rating_and_target_only():
@@ -30,15 +30,30 @@ def test_what_changed_compares_rating_and_target_only():
     text = fn(
         {"rating": "Buy", "price_target": 1050, "asof": "2026-05-22", "thesis": "old news"},
         {"rating": "Hold", "price_target": 735},
+        "This run's cash flow does not support the old target.",
     )
-    assert "What changed since the last report" in text
+    assert "Thesis Continuity vs Prior DGA Report" in text
+    assert "Thesis status: UPDATED" in text
     assert "Buy → Hold" in text
-    assert "1,050" in text
-    assert "735" in text
+    assert "1,050.00" in text
+    assert "735.00" in text
     assert "old news" not in text
-    assert "market cap" in text.lower()
+    assert "cash flow" in text
     assert fn(None, {"rating": "Buy"}) == ""
-    assert fn({"rating": "Buy", "price_target": 10}, {"rating": "Buy", "price_target": 10}).count("unchanged") == 2
+    same = fn(
+        {"rating": "Buy", "price_target": 10},
+        {"rating": "Buy", "price_target": 10},
+    )
+    assert "Thesis status: CONSISTENT" in same
+
+
+def test_thesis_continuity_sits_before_section_2():
+    import re
+    fn = _load("DGA_analyst.py", "insert_thesis_continuity", {"re": re})
+    body = "Thesis here.\n\n# SECTION 2 — RECENT DEVELOPMENTS\n\n- news\n"
+    out = fn(body, "## Thesis Continuity vs Prior DGA Report\n\n**Thesis status: UPDATED**\n")
+    assert out.index("Thesis Continuity") < out.index("SECTION 2")
+    assert fn(out, "## Thesis Continuity vs Prior DGA Report\n\nagain\n") == out
 
 
 def test_gamma_deck_uses_the_claude_report():

@@ -10028,6 +10028,9 @@ def load_prior_report_context(ticker: str, provider: str = "grok") -> dict | Non
     except Exception:
         md = ""
     if not md or len(md.strip()) < 200:
+        db_prior = _prior_from_database(tkr, prov)
+        if db_prior:
+            return db_prior
         return None
     summary = extract_summary_from_report(md)
     thesis = summary.get("thesis") or extract_thesis_snippet(md)
@@ -10049,6 +10052,76 @@ def load_prior_report_context(ticker: str, provider: str = "grok") -> dict | Non
         "report_excerpt": "",
         "path": str(path.name),
         "provider": prov,
+    }
+
+
+def _prior_from_database(ticker: str, provider: str) -> dict | None:
+    """Prior rating and target from Postgres when the note is not on disk.
+
+    Railway does not keep the markdown file. The current row is the prior
+    note while a new Analyze is about to replace it. The body is not returned.
+    """
+    url = (os.environ.get("DATABASE_URL") or "").strip()
+    if not url:
+        return None
+    cols = {
+        "grok": ("rating", "price_target", "generated_at"),
+        "claude": ("claude_rating", "claude_price_target", "claude_generated_at"),
+        "kimi": ("kimi_rating", "kimi_price_target", "kimi_generated_at"),
+        "deepseek": ("deepseek_rating", "deepseek_price_target", "deepseek_generated_at"),
+    }.get((provider or "grok").lower())
+    if not cols:
+        return None
+    rating_col, pt_col, when_col = cols
+    sql = (
+        f"SELECT {rating_col} AS rating, {pt_col} AS price_target, "
+        f"{when_col} AS generated_at FROM analyst_reports WHERE ticker=%s"
+    )
+    row = None
+    try:
+        import psycopg2
+        conn = psycopg2.connect(url)
+        conn.autocommit = True
+        with conn.cursor() as cur:
+            cur.execute(sql, (ticker,))
+            row = cur.fetchone()
+        conn.close()
+    except Exception:
+        try:
+            import psycopg
+            conn = psycopg.connect(url)
+            conn.autocommit = True
+            with conn.cursor() as cur:
+                cur.execute(sql, (ticker,))
+                row = cur.fetchone()
+            conn.close()
+        except Exception:
+            return None
+    if not row:
+        return None
+    rating, price_target, generated_at = row[0], row[1], row[2]
+    if not str(rating or "").strip() and price_target is None:
+        return None
+    when = ""
+    try:
+        when = generated_at.strftime("%Y-%m-%d") if generated_at is not None else ""
+    except Exception:
+        when = str(generated_at or "")[:10]
+    try:
+        price_target = float(price_target) if price_target is not None else None
+    except (TypeError, ValueError):
+        price_target = None
+    return {
+        "rating": str(rating).strip() if rating else None,
+        "price_target": price_target,
+        "upside_pct": None,
+        "current_price": None,
+        "thesis": "",
+        "generated_hint": when,
+        "asof": when,
+        "report_excerpt": "",
+        "path": "",
+        "provider": (provider or "grok").lower(),
     }
 
 
@@ -10104,11 +10177,11 @@ def format_prior_thesis_block(prior: dict) -> str:
     )
 
 
-def what_changed_section(prior: dict | None, summary: dict | None) -> str:
-    """Rating and target versus the previous note. Written after this run.
+def what_changed_section(prior: dict | None, summary: dict | None, thesis: str = "") -> str:
+    """Thesis Continuity versus the previous note. Written after this run.
 
     The model does not see the prior report. This block is the only place
-    the last rating and the last target appear.
+    the last rating and the last target appear. The reason is this run's thesis.
     """
     if not prior:
         return ""
@@ -10127,39 +10200,62 @@ def what_changed_section(prior: dict | None, summary: dict | None) -> str:
             return "—"
         if n <= 0:
             return "—"
-        return f"${n:,.2f}" if n < 1000 else f"${n:,.0f}"
+        return f"${n:,.2f}"
 
     old_r = old_rating or "—"
     same_rating = old_r.lower() == new_rating.lower()
     try:
-        same_target = old_pt is not None and new_pt is not None and abs(float(old_pt) - float(new_pt)) < 0.5
+        same_target = (
+            old_pt is not None
+            and new_pt is not None
+            and abs(float(old_pt) - float(new_pt)) < 0.5
+        )
     except (TypeError, ValueError):
         same_target = False
+    status = "CONSISTENT" if same_rating and same_target else "UPDATED"
     when = str(prior.get("asof") or prior.get("generated_hint") or "").strip()
-    when_bit = f" ({when})" if when else ""
-    rating_line = f"- Rating: {old_r} → {new_rating}"
-    if same_rating:
-        rating_line += " (unchanged)"
-    target_line = f"- 12-month price target: {money(old_pt)} → {money(new_pt)}"
-    if same_target:
-        target_line += " (unchanged)"
-    if same_rating and same_target:
-        why = "The rating and the 12-month target are the same as the prior note."
-    elif same_rating:
-        why = "The rating is the same. The target is this run's target, not the prior note's."
-    elif same_target:
-        why = "The target is the same. The rating is this run's rating, not the prior note's."
+    when_bit = f" Prior note: {when}." if when else ""
+    why_src = " ".join((thesis or "").split())
+    if len(why_src) > 500:
+        why_src = why_src[:500].rsplit(" ", 1)[0] + "."
+    if status == "CONSISTENT":
+        changed = (
+            "- What is unchanged: the rating and the 12-month price target "
+            "are the same as the prior note."
+        )
     else:
-        why = "The rating and the target are this run's. They are not carried forward from the prior note."
+        changed = (
+            f"- What changed: this run's 12-month target is {money(new_pt)}, "
+            f"against the prior target of {money(old_pt)}."
+        )
+        if why_src:
+            changed += f" This run's thesis: {why_src}"
     return (
-        "## What changed since the last report\n\n"
-        "This comparison was made after the note was written. "
-        "The prior note's price, market cap, and developments were not used.\n\n"
-        f"Prior note{when_bit}:\n"
-        f"{rating_line}\n"
-        f"{target_line}\n\n"
-        f"{why}\n"
+        "## Thesis Continuity vs Prior DGA Report\n\n"
+        f"**Thesis status: {status}**\n\n"
+        f"- Rating: {old_r} → {new_rating}. Target: {money(old_pt)} → {money(new_pt)}."
+        f"{when_bit}\n"
+        f"{changed}\n"
     )
+
+
+def insert_thesis_continuity(report_text: str, section: str) -> str:
+    """Put Thesis Continuity after the thesis and before Section 2."""
+    text = report_text or ""
+    block = (section or "").strip()
+    if not text or not block:
+        return text
+    if "Thesis Continuity vs Prior DGA Report" in text:
+        return text
+    text = re.sub(
+        r"\n+## What changed since the last report\b[\s\S]*\Z",
+        "",
+        text,
+    ).rstrip()
+    match = re.search(r"(?m)^#{1,3}[ \t]+SECTION\s+2\b", text)
+    if not match:
+        return text + "\n\n" + block + "\n"
+    return text[:match.start()].rstrip() + "\n\n" + block + "\n\n" + text[match.start():]
 
 
 # ============================================================================
@@ -11720,9 +11816,12 @@ def _analyze_ticker_impl(ticker: str, *, system_prompt: str, generate_gamma: boo
             _now_sum = extract_summary_from_report(report_text)
         except Exception:
             _now_sum = {}
-        _changed = what_changed_section(_prior, _now_sum)
-        if _changed and "What changed since the last report" not in report_text:
-            report_text = report_text.rstrip() + "\n\n" + _changed
+        try:
+            _now_thesis = extract_thesis_snippet(report_text, max_chars=500)
+        except Exception:
+            _now_thesis = ""
+        _changed = what_changed_section(_prior, _now_sum, _now_thesis)
+        report_text = insert_thesis_continuity(report_text, _changed)
 
     # Save markdown — suffixed for non-Grok providers so they don't overwrite.
     md_path = STOCKS_FOLDER / f"{ticker}_DGA_Report{_suffix}.md"
