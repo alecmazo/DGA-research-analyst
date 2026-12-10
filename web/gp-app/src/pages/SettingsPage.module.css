@@ -243,6 +243,15 @@
   margin-top: 3px;
 }
 
+.provLink {
+  display: inline-block;
+  margin-top: 8px;
+  font-size: 10px;
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .routeTable {
   border: 1px solid var(--border-subtle, #e2e8f0);
   border-radius: 10px;

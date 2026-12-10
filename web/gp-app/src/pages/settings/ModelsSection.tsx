@@ -15,6 +15,8 @@ type Provider = {
   base_url?: string
   key_env?: string
   note?: string
+  usage_url?: string
+  pin_note?: string
   master_enabled?: boolean
 }
 
@@ -488,6 +490,18 @@ export function ModelsSection() {
                 </div>
               )}
               {p.note && <div className={styles.provSub}>{p.note}</div>}
+              {p.pin_note && <div className={styles.provSub}>{p.pin_note}</div>}
+              {p.usage_url && (
+                <a
+                  className={styles.provLink}
+                  href={p.usage_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: c.fg }}
+                >
+                  Usage dashboard
+                </a>
+              )}
             </div>
           )
         })}

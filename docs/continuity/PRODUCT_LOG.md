@@ -390,6 +390,8 @@ Financials (ui851) shows the day's price change once, next to the price. Gross m
 
 A saved report (ui852) keeps the price from the day it was written. Opening the current version shows today's last on the cover, in the price chip, and in the implied return. The research date stays. An older version keeps the price it was filed with. The quote route asks the market before it uses a store price older than 90 seconds.
 
+Settings model cards (ui854) each open that provider's usage dashboard. Claude opens platform.claude.com/usage, Grok opens the xAI console, Kimi opens the Moonshot console, and DeepSeek opens platform.deepseek.com/usage. The Claude card prices Opus 5.5 at $4 / $20 per million tokens. A Railway pin on Opus 5 or Opus 4 does not keep the desk on that id. Saved Reports lists the book again.
+
 A new Analyze (ui853) does not receive the prior note. The model writes from this run's filings, headlines, and price. After the note is saved, the desk appends What changed, which compares only the rating and the 12-month target. Claude Opus 5.5 (`claude-opus-5-5`, $4 / $20 per million tokens, adaptive thinking) is the default for Analyze, the analyst agent, and the portfolio strategist. Grok 4.7 stays the second engine. A Gamma deck is built from the Claude report. Saved Reports shows DGA-G v1 and DGA-C v2 as separate counts. Printed reports say DGA-C in orange and DGA-G in black. Desk cards snap to a 24px grid while they are moved or resized. The Morning Note names its source. A Finance Manager Bot briefing appears there when that note is filed.
 
 ---

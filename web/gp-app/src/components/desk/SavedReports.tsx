@@ -119,8 +119,10 @@ export function SavedReports({
     setErr(null)
     try {
       const list = await api<SavedReport[]>(local ? '/api/local/reports' : '/api/reports')
-      const arr = Array.isArray(list) ? list : []
-      setReports(arr)
+      if (!Array.isArray(list)) {
+        throw new Error('Saved reports did not return a list')
+      }
+      setReports(list)
       // Day-% comes from the shared quote clock / list seed prices.
       // Fan-out of 104 /api/quotes here used to pin the one uvicorn worker.
     } catch (e) {
@@ -284,7 +286,7 @@ export function SavedReports({
                 </td>
               </tr>
             )}
-            {!loading && !sorted.length && (
+            {!loading && !sorted.length && !err && (
               <tr>
                 <td colSpan={3} className={styles.emptyCell}>
                   {local

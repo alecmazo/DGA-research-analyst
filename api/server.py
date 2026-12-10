@@ -9242,7 +9242,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui853-20261210-fresh-report"
+WEB_BUILD_VERSION = "ui854-20261210-model-cards"
 
 
 @app.get("/api/build")
@@ -9755,7 +9755,7 @@ def config_models():
         # 2-4 live searches (Grok only). Claude thinks more → longer output.
         g_lo = analyst.estimate_grok_cost(g_model, 30_000, 6_000, 2)
         g_hi = analyst.estimate_grok_cost(g_model, 45_000, 10_000, 4)
-        c_in, c_out = analyst.CLAUDE_PRICING_PER_MTOK.get(c_model, (5.0, 25.0))
+        c_in, c_out = analyst.CLAUDE_PRICING_PER_MTOK.get(c_model, (4.0, 20.0))
         c_lo = (30_000 * c_in + 8_000 * c_out) / 1e6
         c_hi = (45_000 * c_in + 16_000 * c_out) / 1e6
         # Market-pulse per ticker: tiny prompt + ~1-2 searches dominate.
@@ -19181,7 +19181,6 @@ def _reports_attach_store_prices(rows: list) -> None:
                 pass
 
 
-@app.get("/api/reports")
 def _engine_version_count(ticker: str, provider: str) -> int:
     """Current note plus archived runs for this engine only."""
     tkr = (ticker or "").upper()
@@ -19202,6 +19201,7 @@ def _engine_version_count(ticker: str, provider: str) -> int:
     return n + 1
 
 
+@app.get("/api/reports")
 def list_reports(request: Request = None):
     """Return saved-report tickers for the Research table.
 
@@ -30806,10 +30806,9 @@ _podcast_jobs_lock = threading.Lock()
 # emits {"thinking":{"type":"adaptive"},"output_config":{"effort":"high"}} for
 # opus-5 / opus-4.x, so the loop is 400-free on current Opus.
 # ═══════════════════════════════════════════════════════════════════════
-_AGENTIC_MODEL = (
-    os.environ.get("AGENTIC_MODEL", "").strip()
-    or os.environ.get("CLAUDE_MODEL", "").strip()
-    or "claude-opus-5-5"
+_AGENTIC_MODEL = analyst.resolve_agentic_model(
+    os.environ.get("AGENTIC_MODEL"),
+    os.environ.get("CLAUDE_MODEL"),
 )
 _AGENTIC_MAX_STEPS = 12          # hard cap on tool-call rounds (cost guard)
 # Portfolio Strategist reviews a whole book — needs more tool rounds than Q&A.

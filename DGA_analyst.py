@@ -620,6 +620,13 @@ def providers_catalog() -> dict[str, dict]:
         c_in, c_out = c_table.get(c_model, (4.0, 20.0))
     except Exception:
         c_in, c_out = (4.0, 20.0)
+    claude_label = "Claude Opus 5.5" if "opus-5-5" in (c_model or "") else f"Claude ({c_model})"
+    claude_pin = ""
+    if CLAUDE_MODEL_PIN and CLAUDE_MODEL_PIN != c_model:
+        claude_pin = (
+            f"Railway CLAUDE_MODEL is {CLAUDE_MODEL_PIN}. "
+            f"This desk uses {c_model}."
+        )
     k_in, k_out = volume_rates(KIMI_MODEL)
     d_in, d_out = volume_rates(DEEPSEEK_MODEL)
     return {
@@ -627,6 +634,7 @@ def providers_catalog() -> dict[str, dict]:
             "id": "grok",
             "label": "Grok 4.7 (xAI)",
             "model": g_model,
+            "usage_url": "https://console.x.ai/",
             "configured": _provider_key_set(("XAI_API_KEY",)),
             "key_env": "XAI_API_KEY",
             "rates_usd_per_mtok": {"input": g_in, "output": g_out},
@@ -635,8 +643,10 @@ def providers_catalog() -> dict[str, dict]:
         },
         "claude": {
             "id": "claude",
-            "label": "Claude Opus 5.5",
+            "label": claude_label,
             "model": c_model,
+            "usage_url": "https://platform.claude.com/usage",
+            "pin_note": claude_pin,
             "configured": _provider_key_set(("ANTHROPIC_API_KEY", "CLAUDE_API_KEY")),
             "key_env": "ANTHROPIC_API_KEY",
             "rates_usd_per_mtok": {"input": c_in, "output": c_out},
@@ -647,6 +657,7 @@ def providers_catalog() -> dict[str, dict]:
             "id": "kimi",
             "label": "Kimi K3 (Moonshot)",
             "model": KIMI_MODEL,
+            "usage_url": "https://platform.moonshot.ai/console",
             "configured": kimi_configured(),
             "key_env": _KIMI_KEY_SOURCE or "KIMI_API_KEY",
             "base_url": KIMI_BASE_URL,
@@ -660,6 +671,7 @@ def providers_catalog() -> dict[str, dict]:
             "id": "deepseek",
             "label": "DeepSeek V4 Pro",
             "model": DEEPSEEK_MODEL,
+            "usage_url": "https://platform.deepseek.com/usage",
             "configured": deepseek_configured(),
             "key_env": _DEEPSEEK_KEY_SOURCE or "DEEPSEEK_API_KEY",
             "base_url": DEEPSEEK_BASE_URL,
@@ -8971,11 +8983,43 @@ def call_grok(system_prompt: str, user_content: str,
 # but live news that broke since training cutoff will appear in Grok but
 # not in Claude. The UI discloses this in the comparison modal.
 
-CLAUDE_MODEL = _optional_env("CLAUDE_MODEL", "claude-opus-5-5")
-# ↑ Default to Claude Opus 5.5 (API id `claude-opus-5-5`). $4 / $20 per MTok.
-# Opus 5 stays in the price table at $5 / $25 for any env pin that still
-# names it. If CLAUDE_MODEL or AGENTIC_MODEL is set on Railway to an older
-# id, that env value wins — update it there to claude-opus-5-5.
+# Older Opus ids that a Railway pin may still name. They are not the desk default.
+_STALE_CLAUDE_OPUS = frozenset({
+    "claude-opus-5",
+    "claude-opus-4-8",
+    "claude-opus-4-7",
+    "claude-opus-4-6",
+    "claude-opus-4-5",
+    "claude-opus-4-1",
+    "claude-opus-4-1-20250805",
+    "claude-opus-4",
+})
+
+
+def resolve_claude_model(env_value: str | None) -> str:
+    """Opus 5.5 unless the env names a different current Claude model.
+
+    An empty value, or a pin on Opus 5 / Opus 4.x, is the old default.
+    Those pins do not keep the desk on the previous price.
+    """
+    raw = (env_value or "").strip()
+    if not raw or raw in _STALE_CLAUDE_OPUS:
+        return "claude-opus-5-5"
+    return raw
+
+
+def resolve_agentic_model(agentic_env: str | None, claude_env: str | None) -> str:
+    raw = (agentic_env or "").strip()
+    if raw and raw not in _STALE_CLAUDE_OPUS:
+        return raw
+    return resolve_claude_model(claude_env)
+
+
+CLAUDE_MODEL_PIN = (os.environ.get("CLAUDE_MODEL") or "").strip()
+CLAUDE_MODEL = resolve_claude_model(CLAUDE_MODEL_PIN)
+# ↑ Desk model is Claude Opus 5.5 (API id `claude-opus-5-5`, $4 / $20 per MTok).
+# A Railway CLAUDE_MODEL of claude-opus-5 or an Opus 4 id is ignored.
+# Opus 5 stays in the price table at $5 / $25 only if a call still names that id.
 #
 # Opus 5 behavior vs 4.8 (critical for Analyze speed):
 #   • Thinking is ON BY DEFAULT (4.8 was off unless adaptive was set).

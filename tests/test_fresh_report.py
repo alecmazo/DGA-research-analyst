@@ -70,9 +70,24 @@ def test_version_count_is_per_engine():
 
 def test_opus_5_5_is_the_default_engine():
     analyst = (ROOT / "DGA_analyst.py").read_text()
-    assert 'CLAUDE_MODEL = _optional_env("CLAUDE_MODEL", "claude-opus-5-5")' in analyst
+    start = analyst.index("_STALE_CLAUDE_OPUS")
+    end = analyst.index("CLAUDE_MODEL_PIN", start)
+    ns: dict = {}
+    exec(analyst[start:end], ns)
+    assert ns["resolve_claude_model"]("claude-opus-5") == "claude-opus-5-5"
+    assert ns["resolve_claude_model"]("") == "claude-opus-5-5"
+    assert ns["resolve_claude_model"]("claude-opus-5-5") == "claude-opus-5-5"
+    assert ns["resolve_claude_model"]("claude-sonnet-5") == "claude-sonnet-5"
+    assert ns["resolve_agentic_model"]("claude-opus-5", "claude-opus-5") == "claude-opus-5-5"
     assert '"claude-opus-5-5":' in analyst
     assert "(4.0, 20.0)" in analyst
+    assert "https://platform.claude.com/usage" in analyst
+    assert "https://console.x.ai/" in analyst
+    assert "https://platform.deepseek.com/usage" in analyst
     server = (ROOT / "api/server.py").read_text()
-    assert 'or "claude-opus-5-5"' in server
+    assert "resolve_agentic_model" in server
     assert '"thinking": {"type": "adaptive"}' in server
+    dec = server.index('@app.get("/api/reports")')
+    window = server[dec:dec + 80]
+    assert "def list_reports" in window
+    assert server.index("def _engine_version_count") < dec
