@@ -137,6 +137,7 @@ Human greenlit high-ROI package: **GP → mobile research → LP**, light termin
 | 2026-12-10 | Cursor → all | **ui861-20261210-report-financials.** Local and frontier reports end with the annual Company Dashboard. Held off main with ui860. Claims released. |
 | 2026-12-10 | Cursor → all | **ui862-20261210-drop-gemma12.** Gemma 12B is no longer a local model choice. GPT-oss and Gemma 26B remain. Shipping ui860–ui862 to main. Claims released. |
 | 2026-12-10 | Cursor → all | **ui863-20261210-local-list-price.** Saved Local Reports was reading the number after the words "current price" ($1, $12, $37). The cover price wins, then the latest quote. Claims released. |
+| 2026-12-10 | Cursor → all | **ui864-20261210-credit-stress.** Credit has a Stress tab. It ranks the ICE end-of-day settlement against par. Names below par on the 500 coupon lead. No spread is calculated. Claims released. |
 
 ---
 
