@@ -211,12 +211,38 @@ def _exchange_index(rows: list) -> dict[str, dict]:
     return out
 
 
-def _default_exchange_row(ticker: str) -> dict | None:
+# National exchanges in the SEC company_tickers_exchange file.
+# OTC and a blank exchange are not a US listing.
+US_LISTED_EXCHANGES = {
+    "nasdaq",
+    "nyse",
+    "nyse american",
+    "nyse arca",
+    "nyse mkt",
+    "amex",
+    "cboe",
+    "bats",
+    "txse",
+}
+
+# A fifth letter Y or F is the NASDAQ mark for an ADR or a foreign ordinary.
+_FOREIGN_FIFTH = {"Y", "F"}
+_FOREIGN_SUFFIXES = {
+    "L", "TO", "V", "CN", "NE", "HK", "TW", "TWO", "T", "SS", "SZ",
+    "KS", "KQ", "AX", "NZ", "PA", "DE", "F", "BE", "MU", "SW", "AS",
+    "BR", "MI", "MC", "LS", "ST", "OL", "CO", "HE", "IR", "VI", "WA",
+    "PR", "AT", "IS", "SA", "MX", "BA", "SN", "JO", "SI", "BK", "JK",
+    "KL", "NS", "BO", "SR", "TA", "QA",
+}
+
+
+def exchange_index() -> dict[str, dict]:
+    """Ticker → SEC exchange row. Cached for a day."""
     global _exchange_cache
     import time
     now = time.time()
     if _exchange_cache and now - _exchange_cache[0] < 24 * 3600:
-        return _exchange_cache[1].get(ticker)
+        return _exchange_cache[1]
     import requests
     ua = edgar._resolve_user_agent(None)
     resp = requests.get(_EXCHANGE_URL, headers={"User-Agent": ua}, timeout=30)
@@ -225,7 +251,66 @@ def _default_exchange_row(ticker: str) -> dict | None:
     data = body.get("data") if isinstance(body, dict) else body
     index = _exchange_index(data or [])
     _exchange_cache = (now, index)
-    return index.get(ticker)
+    return index
+
+
+def _default_exchange_row(ticker: str) -> dict | None:
+    return exchange_index().get((ticker or "").upper())
+
+
+def is_us_listed(row: dict | None) -> bool:
+    exchange = str((row or {}).get("exchange") or "").strip().lower()
+    return exchange in US_LISTED_EXCHANGES
+
+
+def obvious_foreign_symbol(ticker: str) -> bool:
+    """True for a home listing or an OTC foreign symbol, without the SEC file.
+
+    BRK.B and BRK-B stay. 2330.TW, SHEL.L, and AAVMY do not.
+    """
+    tk = (ticker or "").strip().upper()
+    if not tk or tk.startswith("^"):
+        return True
+    if "." in tk:
+        suffix = tk.rsplit(".", 1)[-1]
+        if suffix in _FOREIGN_SUFFIXES:
+            return True
+        if len(suffix) == 1 and suffix not in {"A", "B", "C"}:
+            return True
+    if len(tk) == 5 and tk[-1] in _FOREIGN_FIFTH:
+        return True
+    return False
+
+
+def partition_us_listed(
+    tickers: list[str] | None,
+    index: dict[str, dict] | None,
+    *,
+    index_ok: bool = True,
+) -> tuple[list[str], list[str]]:
+    """US-listed names, then the ones a menu run should leave out.
+
+    The SEC file is the listing. When it cannot be read, an obvious foreign
+    symbol is still left out and a plain ticker is kept.
+    """
+    kept: list[str] = []
+    skipped: list[str] = []
+    seen: set[str] = set()
+    book = index or {}
+    for raw in tickers or []:
+        tk = (raw or "").strip().upper()
+        if not tk or tk in seen:
+            continue
+        seen.add(tk)
+        if index_ok:
+            listed = is_us_listed(book.get(tk))
+        else:
+            listed = not obvious_foreign_symbol(tk)
+        if listed:
+            kept.append(tk)
+        else:
+            skipped.append(tk)
+    return kept, skipped
 
 
 def _default_yahoo_info(ticker: str) -> dict:

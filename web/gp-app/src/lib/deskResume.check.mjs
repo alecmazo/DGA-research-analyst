@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import {
   clearDeskMemory,
   DEFAULT_RESUME_HOURS,
+  obviousForeignSymbol,
+  obviousUsListed,
   pendingQueue,
   readDeskMemory,
   readResumeHours,
@@ -16,6 +18,16 @@ const recent = '2026-10-26T17:00:00Z'
 const old = '2026-10-19T17:00:00Z'
 const models = ['gpt-oss-20b-finance', 'gemma']
 
+assert.equal(obviousForeignSymbol('AAVMY'), true)
+assert.equal(obviousForeignSymbol('2330.TW'), true)
+assert.equal(obviousForeignSymbol('SHEL.L'), true)
+assert.equal(obviousForeignSymbol('AAPL'), false)
+assert.equal(obviousForeignSymbol('BRK.B'), false)
+assert.equal(obviousForeignSymbol('BRK-B'), false)
+assert.equal(obviousForeignSymbol('TSM'), false)
+const split = obviousUsListed(['AAPL', 'AAVMY', 'AAPL', '2330.TW'])
+assert.deepEqual(split.kept, ['AAPL'])
+assert.deepEqual(split.skipped, ['AAVMY', '2330.TW'])
 assert.equal(DEFAULT_RESUME_HOURS, 24)
 assert.equal(recentLocalNote(recent, now), true)
 assert.equal(recentLocalNote(old, now), false)

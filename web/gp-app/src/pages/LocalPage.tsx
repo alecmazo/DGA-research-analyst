@@ -25,6 +25,7 @@ import {
   clearDeskMemory,
   DEFAULT_RESUME_HOURS,
   deskTickers,
+  obviousUsListed,
   pendingQueue,
   readDeskMemory,
   readListRun,
@@ -37,6 +38,28 @@ import {
   writeResumeHours,
 } from '@/lib/deskResume'
 import { relativeTime } from '@/lib/format'
+
+async function onlyUsListed(tickers: string[]): Promise<{ kept: string[]; skipped: string[] }> {
+  const unique = [...new Set(tickers.map((tk) => tk.trim().toUpperCase()).filter(Boolean))]
+  if (!unique.length) return { kept: [], skipped: [] }
+  try {
+    const res = await api<{ tickers?: string[]; skipped?: string[] }>('/api/local/us-listed', {
+      method: 'POST',
+      body: JSON.stringify({ tickers: unique }),
+    })
+    const kept = (res.tickers || []).map((tk) => String(tk).trim().toUpperCase()).filter(Boolean)
+    const skipped = (res.skipped || []).map((tk) => String(tk).trim().toUpperCase()).filter(Boolean)
+    if (kept.length || skipped.length) return { kept, skipped }
+  } catch {
+    /* A missing listing file still drops an obvious foreign symbol. */
+  }
+  return obviousUsListed(unique)
+}
+
+function foreignAside(skipped: number): string {
+  if (!skipped) return ''
+  return skipped === 1 ? ' 1 foreign listing is left out.' : ` ${skipped} foreign listings are left out.`
+}
 import { renderMd } from '@/lib/md'
 import { Button } from '@/components/ui/Button'
 import { Panel } from '@/components/ui/Panel'
@@ -431,15 +454,21 @@ export function LocalPage() {
     setProgress('Loading the desk saved reports…')
     try {
       const list = await api<SavedReport[]>('/api/reports')
-      const tickers = deskTickers(list)
-      if (!tickers.length) {
+      const all = deskTickers(list)
+      if (!all.length) {
         setRunErr('The desk has no saved reports.')
+        setProgress('')
+        return
+      }
+      const { kept, skipped } = await onlyUsListed(all)
+      if (!kept.length) {
+        setRunErr('None of those companies are listed in the US. Type a ticker to run one.')
         setProgress('')
         return
       }
       const modelNames = models.map((model) => shortModelLabel(model)).join(', ')
       const go = window.confirm(
-        `Run ${modelNames} on ${tickers.length} desk companies, one company at a time? Each company finishes before the next starts.`,
+        `Run ${modelNames} on ${kept.length} US-listed desk companies, one company at a time? Each company finishes before the next starts.${foreignAside(skipped.length)}`,
       )
       if (!go) {
         setProgress('')
@@ -447,7 +476,7 @@ export function LocalPage() {
       }
       clearDeskMemory(window.localStorage)
       setBatching(true)
-      await runTickerQueue(tickers.map((tk) => ({ tk, models })))
+      await runTickerQueue(kept.map((tk) => ({ tk, models })))
     } catch (e) {
       setRunErr(e instanceof Error ? e.message : 'Could not load the desk reports')
     } finally {
@@ -473,12 +502,19 @@ export function LocalPage() {
         api<SavedReport[]>('/api/reports'),
         api<SavedReport[]>('/api/local/reports'),
       ])
-      const tickers = deskTickers(desk)
-      if (!tickers.length) {
+      const all = deskTickers(desk)
+      if (!all.length) {
         setRunErr('The desk has no saved reports.')
         setProgress('')
         return
       }
+      const { kept, skipped: foreign } = await onlyUsListed(all)
+      if (!kept.length) {
+        setRunErr('None of those companies are listed in the US. Type a ticker to run one.')
+        setProgress('')
+        return
+      }
+      const tickers = kept
       const now = Date.now()
       const windowLabel = resumeWindowLabel(resumeHours)
       const { queue, skipped } = pendingQueue(
@@ -496,7 +532,7 @@ export function LocalPage() {
       const modelNames = models.map((model) => shortModelLabel(model)).join(', ')
       const noteWord = skipped === 1 ? 'note' : 'notes'
       const go = window.confirm(
-        `Resume ${modelNames} on ${queue.length} desk companies. ${skipped} local ${noteWord} from the last ${windowLabel} will be skipped. Each remaining company finishes before the next starts.`,
+        `Resume ${modelNames} on ${queue.length} US-listed desk companies. ${skipped} local ${noteWord} from the last ${windowLabel} will be skipped. Each remaining company finishes before the next starts.${foreignAside(foreign.length)}`,
       )
       if (!go) {
         setProgress('')
@@ -548,6 +584,14 @@ export function LocalPage() {
         setProgress('')
         return
       }
+      const listed = await onlyUsListed(tickers)
+      if (!listed.kept.length) {
+        setRunErr('None of those companies are listed in the US. Type a ticker to run one.')
+        setProgress('')
+        return
+      }
+      tickers = listed.kept
+      const foreign = listed.skipped
       const local = await api<SavedReport[]>('/api/local/reports')
       const now = Date.now()
       const windowLabel = resumeWindowLabel(resumeHours)
@@ -565,7 +609,7 @@ export function LocalPage() {
       }
       const modelNames = models.map((model) => shortModelLabel(model)).join(', ')
       const go = window.confirm(
-        `Continue ${modelNames} on ${queue.length} unfinished companies in ${name}. ${skipped} already have a local note from the last ${windowLabel} and will be skipped. Each remaining company finishes before the next starts.`,
+        `Continue ${modelNames} on ${queue.length} unfinished US-listed companies in ${name}. ${skipped} already have a local note from the last ${windowLabel} and will be skipped. Each remaining company finishes before the next starts.${foreignAside(foreign.length)}`,
       )
       if (!go) {
         setProgress('')
@@ -734,17 +778,22 @@ export function LocalPage() {
       setRunErr('Choose at least one company.')
       return
     }
+    const listed = await onlyUsListed(unique)
+    if (!listed.kept.length) {
+      setRunErr('None of those companies are listed in the US. Type a ticker to run one.')
+      return
+    }
     const models = researchModelList()
     const modelNames = models.map((model) => shortModelLabel(model)).join(', ')
     const board = listKind === 'boards'
     const listName =
       pickLists.find((row) => row.id === pickListId)?.name || (board ? 'that board' : 'that watchlist')
-    const every = unique.length === pickStocks.length
+    const every = listed.kept.length === pickStocks.length
     const scope = every
-      ? `every company in ${listName}`
-      : `${unique.length} selected ${unique.length === 1 ? 'company' : 'companies'} from ${listName}`
+      ? `every US-listed company in ${listName}`
+      : `${listed.kept.length} selected US-listed ${listed.kept.length === 1 ? 'company' : 'companies'} from ${listName}`
     const go = window.confirm(
-      `Run ${modelNames} on ${scope} (${unique.length} ${unique.length === 1 ? 'company' : 'companies'}), one company at a time? Each company finishes before the next starts.`,
+      `Run ${modelNames} on ${scope} (${listed.kept.length} ${listed.kept.length === 1 ? 'company' : 'companies'}), one company at a time? Each company finishes before the next starts.${foreignAside(listed.skipped.length)}`,
     )
     if (!go) return
     setRunning(true)
@@ -759,13 +808,13 @@ export function LocalPage() {
         kind: board ? 'boards' : 'gurufocus',
         listId: pickListId,
         listName,
-        tickers: unique,
+        tickers: listed.kept,
         startedAt: Date.now(),
       },
       window.localStorage,
     )
     try {
-      await runTickerQueue(unique.map((tk) => ({ tk, models })))
+      await runTickerQueue(listed.kept.map((tk) => ({ tk, models })))
     } finally {
       setRunning(false)
       setBatching(false)
@@ -1106,7 +1155,8 @@ export function LocalPage() {
           </div>
         )}
         <p className={styles.meta}>
-          Run desk reports uses the companies on the desk saved-reports list, one company at a time.
+          Menu runs stay on companies listed in the US. A ticker typed above still runs.
+          Run desk reports uses the US-listed companies on the desk saved-reports list, one company at a time.
           Resume desk reports skips a local note newer than the cutoff and continues with the rest.
           Continue unfinished picks up the last GuruFocus or track-board run, and otherwise the full GuruFocus overview, skipping companies that already have a local note inside the cutoff.
         </p>

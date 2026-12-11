@@ -38,6 +38,12 @@ def test_desk_batch_is_one_company_then_the_next():
     assert "clearDeskMemory" not in resume
     assert "await runTickerQueue" in resume
     assert "openReportWindow" not in resume
+    research = page.split("const runResearch", 1)[1].split("const requestStop", 1)[0]
+    assert "onlyUsListed" not in research
+    assert "onlyUsListed" in full
+    assert "onlyUsListed" in resume
+    picked = page.split("const runPicked", 1)[1].split("const reviewBook", 1)[0]
+    assert "onlyUsListed" in picked
 
 
 def test_resume_skips_notes_from_the_chosen_window():

@@ -9271,7 +9271,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui871-20261211-report-sections"
+WEB_BUILD_VERSION = "ui872-20261211-us-listed"
 
 
 @app.get("/api/build")
@@ -10264,6 +10264,10 @@ class LocalTickerRequest(BaseModel):
     model: str = ""
 
 
+class LocalTickersRequest(BaseModel):
+    tickers: list[str] = []
+
+
 class LocalSaveRequest(BaseModel):
     ticker: str = ""
     text: str = ""
@@ -10327,6 +10331,22 @@ def local_page_portfolio(body: LocalPortfolioRequest, request: Request):
         rows_fn=_local_store_rows,
         platform_fn=_agentic_exec_tool,
     )
+
+
+@app.post("/api/local/us-listed")
+def local_us_listed(body: LocalTickersRequest, request: Request):
+    """Names a local menu run may start. A typed ticker does not come here."""
+    _claims_or_401(request)
+    import issuer_profile
+    try:
+        index = issuer_profile.exchange_index()
+        kept, skipped = issuer_profile.partition_us_listed(body.tickers, index)
+    except Exception as exc:
+        print(f"[us-listed] exchange file unavailable: {exc!s:.160}", flush=True)
+        kept, skipped = issuer_profile.partition_us_listed(
+            body.tickers, {}, index_ok=False,
+        )
+    return {"ok": True, "tickers": kept, "skipped": skipped}
 
 
 @app.post("/api/local/research-prompt")

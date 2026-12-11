@@ -145,6 +145,7 @@ Human greenlit high-ROI package: **GP → mobile research → LP**, light termin
 | 2026-12-11 | Cursor → all | **ui869-20261211-report-rail.** The local report text is plain. The financials dashboard is a scrolling column beside it. Claims released. |
 | 2026-12-11 | Cursor → all | **ui870-20261211-report-windows.** Price charts are separate cards. Frontier reports share the column. Analyze opens each report in its own window. Claims released. |
 | 2026-12-11 | Cursor → all | **ui871-20261211-report-sections.** Claude notes keep sections 3–7. The analyst does not replay a thinking signature from another turn. Claims released. |
+| 2026-12-11 | Cursor → all | **ui872-20261211-us-listed.** Local menu runs stay on US-listed companies. A typed ticker still runs. Claims released. |
 
 ---
 

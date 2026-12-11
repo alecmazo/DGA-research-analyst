@@ -69,6 +69,43 @@ function sameModel(stored: string | undefined, wanted: string): boolean {
   return saved === asked || saved.startsWith(`${asked}:`) || asked.startsWith(`${saved}:`)
 }
 
+const FOREIGN_FIFTH = new Set(['Y', 'F'])
+const FOREIGN_SUFFIXES = new Set([
+  'L', 'TO', 'V', 'CN', 'NE', 'HK', 'TW', 'TWO', 'T', 'SS', 'SZ',
+  'KS', 'KQ', 'AX', 'NZ', 'PA', 'DE', 'F', 'BE', 'MU', 'SW', 'AS',
+  'BR', 'MI', 'MC', 'LS', 'ST', 'OL', 'CO', 'HE', 'IR', 'VI', 'WA',
+  'PR', 'AT', 'IS', 'SA', 'MX', 'BA', 'SN', 'JO', 'SI', 'BK', 'JK',
+  'KL', 'NS', 'BO', 'SR', 'TA', 'QA',
+])
+
+/** Home listings and OTC foreign symbols. BRK.B stays. Used when the SEC list is down. */
+export function obviousForeignSymbol(ticker: string): boolean {
+  const tk = ticker.trim().toUpperCase()
+  if (!tk || tk.startsWith('^')) return true
+  const dot = tk.lastIndexOf('.')
+  if (dot > 0) {
+    const suffix = tk.slice(dot + 1)
+    if (FOREIGN_SUFFIXES.has(suffix)) return true
+    if (suffix.length === 1 && !'ABC'.includes(suffix)) return true
+  }
+  if (tk.length === 5 && FOREIGN_FIFTH.has(tk.slice(-1))) return true
+  return false
+}
+
+export function obviousUsListed(tickers: string[]): { kept: string[]; skipped: string[] } {
+  const kept: string[] = []
+  const skipped: string[] = []
+  const seen = new Set<string>()
+  for (const raw of tickers) {
+    const tk = raw.trim().toUpperCase()
+    if (!tk || seen.has(tk)) continue
+    seen.add(tk)
+    if (obviousForeignSymbol(tk)) skipped.push(tk)
+    else kept.push(tk)
+  }
+  return { kept, skipped }
+}
+
 export function deskTickers(list: { ticker?: string }[] | null | undefined): string[] {
   const seen = new Set<string>()
   const tickers: string[] = []
