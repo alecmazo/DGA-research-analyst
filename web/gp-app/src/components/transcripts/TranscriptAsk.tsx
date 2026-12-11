@@ -335,7 +335,7 @@ export function TranscriptAsk({ openDoc }: { openDoc?: OpenTranscript | null }) 
 
   const groups = [
     ['Interviews', visible(interviews)],
-    ['Earnings calls from watchlist', visible(watchCalls)],
+    ['Earnings calls from watchlist & saved reports', visible(watchCalls)],
     ['Earnings calls', visible(otherCalls)],
   ] as const
 

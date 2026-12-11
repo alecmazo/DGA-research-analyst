@@ -9271,7 +9271,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui872-20261211-us-listed"
+WEB_BUILD_VERSION = "ui873-20261211-call-refresh"
 
 
 @app.get("/api/build")
@@ -22771,6 +22771,77 @@ def _kv_put(key: str, value) -> bool:
 _AUTOMATION_STARTED = False
 
 
+_CALL_REFRESH_KEY = "calls.followed_refresh"
+_CALL_REFRESH_DAYS = 90
+
+
+def _followed_call_refresh_once() -> str:
+    """Refresh calls from 2023 on for desk watchlist and saved reports.
+
+    Runs at most once every three months after a success. A deploy that
+    kills an in-progress run can claim it again after six hours.
+    """
+    from datetime import datetime as _dt
+    from podcast_intel.tree import refresh_due
+    rec = {}
+    try:
+        rec = _kv_get(_CALL_REFRESH_KEY) or {}
+    except Exception:
+        rec = {}
+    if not isinstance(rec, dict):
+        rec = {}
+    now = _dt.utcnow()
+    if not refresh_due(rec, now, interval_days=_CALL_REFRESH_DAYS):
+        return "skip"
+    _kv_put(_CALL_REFRESH_KEY, {
+        "ts": now.isoformat(), "ok": None, "detail": "started",
+    })
+    tickers = _desk_followed_tickers(None, all_desk=True)
+    if not tickers:
+        _kv_put(_CALL_REFRESH_KEY, {
+            "ts": _dt.utcnow().isoformat(), "ok": False,
+            "detail": "no followed companies",
+        })
+        return "empty"
+    import uuid as _uuid
+    job_id = "CALLSYNC_Q_" + _uuid.uuid4().hex[:12]
+    print(
+        f"📞 [calls] quarterly refresh {job_id} for {len(tickers)} followed companies",
+        flush=True,
+    )
+    try:
+        _run_call_sync(
+            job_id, tickers, max_quarters=16, allow_grok=False,
+            include_current=True, min_year=2023,
+        )
+        job = _call_sync_jobs.get(job_id) or {}
+        ok = job.get("status") == "done"
+        _kv_put(_CALL_REFRESH_KEY, {
+            "ts": _dt.utcnow().isoformat(),
+            "ok": ok,
+            "detail": str(job.get("label") or "")[:300],
+            "names": len(tickers),
+        })
+        return "ran"
+    except Exception as e:
+        _kv_put(_CALL_REFRESH_KEY, {
+            "ts": _dt.utcnow().isoformat(), "ok": False, "detail": str(e)[:300],
+        })
+        print(f"📞 [calls] quarterly refresh failed: {e!s:.200}", flush=True)
+        return "error"
+
+
+def _followed_call_refresh_worker() -> None:
+    import time as _time
+    _time.sleep(180)
+    while True:
+        try:
+            _followed_call_refresh_once()
+        except Exception as exc:
+            print(f"📞 [calls] quarterly check: {exc!s:.200}", flush=True)
+        _time.sleep(6 * 3600)
+
+
 def _start_automation_schedulers() -> None:
     global _AUTOMATION_STARTED
     if _AUTOMATION_STARTED:
@@ -22784,6 +22855,8 @@ def _start_automation_schedulers() -> None:
                      name="snaptrade-scheduler").start()
     threading.Thread(target=_sogd_scheduler_worker, daemon=True,
                      name="sogd-scheduler").start()
+    threading.Thread(target=_followed_call_refresh_worker, daemon=True,
+                     name="call-refresh-scheduler").start()
     print("[automation] schedulers started (after kv helpers ready)", flush=True)
 
 
@@ -37143,26 +37216,24 @@ _GROK_CALL_Q_SYSTEM = (
 )
 
 
-def _recent_quarters(n: int, include_current: bool = False) -> list[tuple]:
+def _recent_quarters(n: int, include_current: bool = False,
+                     min_year: int | None = None) -> list[tuple]:
     """The `n` most recent calendar quarters, newest first.
 
     Default skips the in-progress quarter (Aug → start at Q2). Probing the
     live quarter first burned Grok on names that have not reported yet.
+    `min_year` stops the walk so a refresh does not pull calls before that year.
     """
     from datetime import datetime as _dt
-    now = _dt.utcnow()
-    y, q = now.year, (now.month - 1) // 3 + 1
-    if not include_current:
-        q -= 1
-        if q == 0:
-            q, y = 4, y - 1
-    out = []
-    for _ in range(max(1, n)):
-        out.append((y, q))
-        q -= 1
-        if q == 0:
-            q, y = 4, y - 1
-    return out
+    from podcast_intel.tree import recent_quarters
+    return recent_quarters(
+        _dt.utcnow(), n, include_current=include_current, min_year=min_year,
+    )
+
+
+def _year_of_quarter(qtag: str) -> int | None:
+    m = re.search(r"(20\d{2})", str(qtag or ""))
+    return int(m.group(1)) if m else None
 
 
 def _parse_grok_transcript(out: str, default_quarter: str = None) -> dict:
@@ -37323,6 +37394,55 @@ def _call_index_universe() -> list[str]:
     return out
 
 
+_CALL_SKIP_TICKERS = {
+    "SPAXX", "FDRXX", "SPRXX", "VMFXX", "USD", "CASH", "SPY", "IWM", "QQQ",
+}
+
+
+def _desk_followed_tickers(lp_id: str | None = None, *, all_desk: bool = False) -> list[str]:
+    """Companies on the desk: that desk's watchlist, then saved reports.
+
+    Builder lists and track boards are not included.
+    `all_desk` reads every desk watchlist row for the quarterly job, which
+    has no signed-in user. A request with an lp id uses only that desk list.
+    """
+    out: list[str] = []
+    seen: set[str] = set()
+
+    def add(raw) -> None:
+        tk = (raw or "")
+        if not isinstance(tk, str):
+            tk = str(tk or "")
+        tk = tk.upper().strip().rstrip("*")
+        if not tk or tk in seen or tk in _CALL_SKIP_TICKERS:
+            return
+        if not re.fullmatch(r"[A-Z0-9.\-]+", tk):
+            return
+        seen.add(tk)
+        out.append(tk)
+
+    if lp_id:
+        try:
+            for tk in _wl_get_db(lp_id) or []:
+                add(tk)
+        except Exception as e:
+            print(f"[calls] desk watchlist: {e!s:.100}", flush=True)
+    elif all_desk:
+        try:
+            if _PSYCOPG2_OK and os.environ.get("DATABASE_URL"):
+                with _fund_conn() as conn, conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT ticker FROM watchlists ORDER BY added_at ASC"
+                    )
+                    for row in cur.fetchall() or []:
+                        add(row[0] if not isinstance(row, dict) else row.get("ticker"))
+        except Exception as e:
+            print(f"[calls] desk watchlist: {e!s:.100}", flush=True)
+    for tk in _saved_report_tickers():
+        add(tk)
+    return out
+
+
 def _call_indexed_tickers() -> set[str]:
     try:
         if not (_PSYCOPG2_OK and os.environ.get("DATABASE_URL")):
@@ -37359,7 +37479,8 @@ def _estimate_call_sync_cost(n_names: int, max_quarters: int, n_already: int = 0
 
 def _sync_one_ticker_calls(ticker: str, max_quarters: int = 4,
                            allow_grok: bool = True,
-                           include_current: bool = False) -> dict:
+                           include_current: bool = False,
+                           min_year: int | None = None) -> dict:
     """Index recent earnings calls for one ticker. Returns
     {indexed, found, errors, grok_calls, free_hits, sources}.
 
@@ -37383,8 +37504,12 @@ def _sync_one_ticker_calls(ticker: str, max_quarters: int = 4,
         grok_calls, free_hits = 0, 0
         sources_used: list[str] = []
         pure_grok = (src_mode == "grok")
-        for (y, q) in _recent_quarters(max_quarters + 4, include_current=include_current):
+        for (y, q) in _recent_quarters(
+            max_quarters + 4, include_current=include_current, min_year=min_year,
+        ):
             if new_count >= max_quarters:
+                break
+            if min_year and y < min_year:
                 break
             qtag = f"{y}Q{q}"
             if _already_indexed(ticker, qtag):
@@ -37425,6 +37550,9 @@ def _sync_one_ticker_calls(ticker: str, max_quarters: int = 4,
                 continue
             consec_miss = 0
             act = res.get("quarter") or qtag
+            act_year = _year_of_quarter(act)
+            if min_year and act_year is not None and act_year < min_year:
+                continue
             src = res.get("source") or "unknown"
             if src not in sources_used:
                 sources_used.append(src)
@@ -37461,6 +37589,8 @@ def _sync_one_ticker_calls(ticker: str, max_quarters: int = 4,
     candidates = [(y, q) for y in (cur_year, cur_year - 1, cur_year - 2)
                          for q in (4, 3, 2, 1)]
     for (y, q) in candidates:
+        if min_year and y < min_year:
+            continue
         if got >= max_quarters:
             break
         qtag = f"{y}Q{q}"
@@ -37495,7 +37625,8 @@ def _call_sync_cancel_requested(job_id: str) -> bool:
 
 
 def _run_call_sync(job_id: str, tickers: list[str], max_quarters: int,
-                   allow_grok: bool = True, include_current: bool = False) -> None:
+                   allow_grok: bool = True, include_current: bool = False,
+                   min_year: int | None = None) -> None:
     """Background worker: build/refresh the earnings RAG index for tickers."""
     def _set(**kw):
         prev = _call_sync_jobs.get(job_id) or {}
@@ -37558,7 +37689,8 @@ def _run_call_sync(job_id: str, tickers: list[str], max_quarters: int,
             try:
                 r = _sync_one_ticker_calls(tk, max_quarters=max_quarters,
                                            allow_grok=allow_grok,
-                                           include_current=include_current)
+                                           include_current=include_current,
+                                           min_year=min_year)
                 total_indexed += r.get("indexed", 0)
                 gc = int(r.get("grok_calls") or 0)
                 fh = int(r.get("free_hits") or 0)
@@ -38273,7 +38405,7 @@ def transcripts_library(request: Request):
     claims = _claims_or_401(request)
     if claims.get("role") not in ("gp", "admin"):
         raise HTTPException(403, "GP only")
-    from podcast_intel.tree import enabled, group_calls, group_interviews, split_calls
+    from podcast_intel.tree import enabled, followed_calls, group_calls, group_interviews
     if not enabled():
         return {
             "ok": True, "enabled": False,
@@ -38310,10 +38442,10 @@ def transcripts_library(request: Request):
             calls = [dict(row) for row in cur.fetchall() or []]
         grouped = group_calls(calls)
         try:
-            watchlist = list(_wl_get_db(claims.get("lp_id") or "") or [])
+            followed = _desk_followed_tickers(claims.get("lp_id") or "")
         except Exception:
-            watchlist = []
-        watch_calls, other_calls = split_calls(grouped, watchlist)
+            followed = []
+        watch_calls, other_calls = followed_calls(grouped, followed)
         return {
             "ok": True,
             "enabled": True,
@@ -39128,15 +39260,36 @@ def transcripts_calls_sync(req: Request, background_tasks: BackgroundTasks):
                 allow_grok = False
         except Exception:
             allow_grok = False
-    tickers = [t.upper().strip() for t in ((body or {}).get("tickers") or []) if t and t.strip()]
-    # Default 4 quarters for free gap-fill; 2 when paid (cost control)
+    followed = bool((body or {}).get("followed"))
+    raw_since = (body or {}).get("since_year")
+    min_year = None
+    if raw_since not in (None, "", False):
+        try:
+            min_year = int(raw_since)
+        except (TypeError, ValueError):
+            min_year = 2023
+        if min_year < 2023:
+            min_year = 2023
+    if followed:
+        tickers = _desk_followed_tickers(str(claims.get("lp_id") or ""))
+    else:
+        tickers = [t.upper().strip() for t in ((body or {}).get("tickers") or []) if t and t.strip()]
+    # Default 4 quarters for free gap-fill; 2 when paid (cost control).
+    # A 2023 floor may walk back as far as 16 quarters.
     default_q = 4 if not allow_grok else 2
-    max_quarters = max(1, min(int((body or {}).get("max_quarters") or default_q), 8))
-    max_names = max(5, min(int((body or {}).get("max_names") or 40), 120))
+    q_cap = 16 if min_year else 8
+    max_quarters = max(1, min(int((body or {}).get("max_quarters") or default_q), q_cap))
+    name_cap = 400 if followed else 120
+    if followed:
+        requested = (body or {}).get("max_names")
+        max_names = len(tickers) if requested in (None, "") else int(requested or len(tickers) or 1)
+        max_names = max(1, min(max_names, name_cap))
+    else:
+        max_names = max(5, min(int((body or {}).get("max_names") or 40), name_cap))
     missing_only = bool((body or {}).get("missing_only", True))
     prefer_stale = bool((body or {}).get("prefer_stale", True))
     include_current = bool((body or {}).get("include_current", False))
-    if not tickers:
+    if not tickers and not followed:
         tickers = _call_index_universe()
     covered = _call_indexed_tickers()
     missing = [t for t in tickers if t not in covered]
@@ -39186,7 +39339,11 @@ def transcripts_calls_sync(req: Request, background_tasks: BackgroundTasks):
     selected = ordered[:max_names]
     deferred = ordered[max_names:]
     if not selected:
-        return JSONResponse({"ok": False, "error": "No tickers to sync."}, status_code=400)
+        return JSONResponse({
+            "ok": False,
+            "error": ("No companies on the desk watchlist or in saved reports."
+                      if followed else "No tickers to sync."),
+        }, status_code=400)
     if allow_grok:
         # Worst-case if every free source misses; real $ usually far lower.
         cost_est = _estimate_call_sync_cost(len(selected), max_quarters, n_already=0)
@@ -39207,9 +39364,11 @@ def transcripts_calls_sync(req: Request, background_tasks: BackgroundTasks):
                                 "cost_est": cost_est, "allow_grok": allow_grok}
     background_tasks.add_task(
         _run_call_sync, job_id, selected, max_quarters, allow_grok, include_current,
+        min_year,
     )
     print(f"📞 [call sync] queued {job_id}  {len(selected)} tickers  q={max_quarters}  "
-          f"missing={len(missing)} deferred={len(deferred)} allow_grok={allow_grok}",
+          f"missing={len(missing)} deferred={len(deferred)} allow_grok={allow_grok} "
+          f"since={min_year or 'any'} followed={followed}",
           flush=True)
     return {
         "ok": True, "job_id": job_id, "tickers": selected,

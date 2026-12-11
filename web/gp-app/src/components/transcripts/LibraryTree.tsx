@@ -24,6 +24,7 @@ type Folder<T> = {
   label: string
   count: number
   items: T[]
+  current?: boolean
 }
 
 type Library = {
@@ -162,7 +163,8 @@ export function LibraryTree({
         method: 'POST',
         body: JSON.stringify({
           tickers: [symbol],
-          max_quarters: 6,
+          since_year: 2023,
+          max_quarters: 16,
           max_names: 1,
           missing_only: false,
           allow_grok: 0,
@@ -200,6 +202,68 @@ export function LibraryTree({
       setPullNote('')
     } finally {
       setBusyTk(null)
+    }
+  }
+
+  const refreshFollowed = async () => {
+    if (busyTk) return
+    setBusyTk('*')
+    setRefreshTk(null)
+    setErr(null)
+    setPullNote('Refreshing earnings calls for the desk watchlist and saved reports, from 2023 on…')
+    setRefreshNote('')
+    let finalNote = ''
+    let settled = false
+    try {
+      const job = await api<{ job_id?: string; error?: string }>('/api/transcripts/calls/sync', {
+        method: 'POST',
+        body: JSON.stringify({
+          followed: true,
+          since_year: 2023,
+          max_quarters: 16,
+          max_names: 400,
+          missing_only: false,
+          allow_grok: 0,
+          prefer_stale: true,
+          include_current: true,
+        }),
+      })
+      if (!job.job_id) throw new Error(job.error || 'Could not start the refresh')
+      for (let i = 0; i < 480; i++) {
+        await new Promise((r) => setTimeout(r, 4000))
+        const st = await api<{ status?: string; label?: string; error?: string }>(
+          `/api/transcripts/calls/sync/${encodeURIComponent(job.job_id)}`,
+        )
+        const label = st.label || 'Refreshing earnings calls for the desk watchlist and saved reports…'
+        setPullNote(label)
+        const status = st.status || ''
+        if (status === 'done' || status === 'failed' || status === 'error' || status === 'canceled') {
+          settled = true
+          if (status !== 'done' && status !== 'canceled') setErr(st.error || st.label || 'Refresh failed')
+          finalNote = st.label || 'Refresh finished'
+          break
+        }
+      }
+      if (!settled) {
+        finalNote = 'Refresh all is still running. New calls show up here when it finishes.'
+      }
+      await load()
+      setPullNote(finalNote)
+      setOpen((prev) => ({ ...prev, watchCalls: true }))
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Refresh failed')
+      setPullNote('')
+    } finally {
+      setBusyTk(null)
+    }
+  }
+
+  const stopRefresh = async () => {
+    try {
+      await api('/api/transcripts/calls/sync/cancel-all', { method: 'POST' })
+      setPullNote('Stop requested')
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Stop failed')
     }
   }
 
@@ -307,12 +371,17 @@ export function LibraryTree({
         folderKey={`${prefix}:${folder.label}`}
         label={folder.label}
         count={folder.items.length}
+        current={folder.current}
         open={!!open[`${prefix}:${folder.label}`]}
         onToggle={() => toggle(`${prefix}:${folder.label}`)}
         onRefresh={() => void refreshCalls(folder.label)}
         refreshing={busyTk === folder.label}
+        locked={Boolean(busyTk)}
         note={refreshTk === folder.label ? refreshNote : ''}
       >
+        {folder.items.length === 0 && (
+          <p className={styles.empty}>No calls from 2023 on yet.</p>
+        )}
         {folder.items.map((item) => {
           const on =
             sel?.kind === 'call' &&
@@ -355,7 +424,7 @@ export function LibraryTree({
           disabled={Boolean(busyTk)}
         />
         <p className={styles.hint}>
-          Type a ticker and press Enter to pull its earnings calls. Other words filter this library.
+          Type a ticker and press Enter to pull its calls. Refresh all covers the desk watchlist and saved reports from 2023 on. A check means the latest call is indexed.
         </p>
         {pullNote && (
           <p className={styles.pull} role="status">
@@ -406,14 +475,33 @@ export function LibraryTree({
               ))}
             </Section>
             <Section
-              title="Earnings calls from watchlist"
+              title="Earnings calls from watchlist & saved reports"
               count={countItems(lib.watchlist_calls)}
               open={open.watchCalls !== false}
               onToggle={() => toggle('watchCalls')}
+              action={
+                <>
+                  <button
+                    type="button"
+                    className={styles.refresh}
+                    disabled={Boolean(busyTk)}
+                    onClick={() => void refreshFollowed()}
+                  >
+                    {busyTk === '*' ? 'Refreshing…' : 'Refresh all'}
+                  </button>
+                  {busyTk === '*' && (
+                    <button type="button" className={styles.refresh} onClick={() => void stopRefresh()}>
+                      Stop
+                    </button>
+                  )}
+                </>
+              }
             >
               {watchCalls.length === 0 && (
                 <p className={styles.empty}>
-                  {q ? 'No match in the watchlist.' : 'No earnings calls indexed for the watchlist yet.'}
+                  {q
+                    ? 'No match in the desk watchlist or saved reports.'
+                    : 'No companies on the desk watchlist or in saved reports yet.'}
                 </p>
               )}
               {callFolders(watchCalls, 'w')}
@@ -438,7 +526,7 @@ export function LibraryTree({
         {!sel && (
           <Empty
             title="Pick a transcript"
-            sub="Interviews are grouped by show. Watchlist earnings calls are listed first, then every other company."
+            sub="Interviews are grouped by show. Earnings calls for the desk watchlist and saved reports are listed first."
           />
         )}
         {sel && reading && <Spinner label="Opening…" />}
@@ -483,7 +571,7 @@ function filterFolders<T extends { label?: string }>(folders: Folder<T>[], q: st
       const items = folder.items.filter((item) => matches(item.label || '', q))
       return { ...folder, items, count: items.length }
     })
-    .filter((folder) => folder.items.length > 0)
+    .filter((folder) => folder.items.length > 0 || matches(folder.label, q))
 }
 
 function Section({
@@ -491,21 +579,26 @@ function Section({
   count,
   open,
   onToggle,
+  action,
   children,
 }: {
   title: string
   count: number
   open: boolean
   onToggle: () => void
+  action?: ReactNode
   children: ReactNode
 }) {
   return (
     <section>
-      <button type="button" className={styles.root} onClick={onToggle} aria-expanded={open}>
-        <span>{open ? '▾' : '▸'}</span>
-        <strong>{title}</strong>
-        <em>{count}</em>
-      </button>
+      <div className={styles.sectionHead}>
+        <button type="button" className={styles.root} onClick={onToggle} aria-expanded={open}>
+          <span>{open ? '▾' : '▸'}</span>
+          <strong>{title}</strong>
+          <em>{count}</em>
+        </button>
+        {action}
+      </div>
       {open && <div className={styles.nest}>{children}</div>}
     </section>
   )
@@ -514,20 +607,24 @@ function Section({
 function FolderBlock({
   label,
   count,
+  current,
   open,
   onToggle,
   onRefresh,
   refreshing,
+  locked,
   note,
   children,
 }: {
   folderKey: string
   label: string
   count: number
+  current?: boolean
   open: boolean
   onToggle: () => void
   onRefresh?: () => void
   refreshing?: boolean
+  locked?: boolean
   note?: string
   children: ReactNode
 }) {
@@ -537,13 +634,18 @@ function FolderBlock({
         <button type="button" className={styles.folder} onClick={onToggle} aria-expanded={open}>
           <span>{open ? '▾' : '▸'}</span>
           {label}
+          {current && (
+            <span className={styles.mark} title="Latest call is indexed" aria-label="Latest call is indexed">
+              ✓
+            </span>
+          )}
           <em>{count}</em>
         </button>
         {open && onRefresh && (
           <button
             type="button"
             className={styles.refresh}
-            disabled={refreshing}
+            disabled={refreshing || locked}
             onClick={onRefresh}
           >
             {refreshing ? 'Refreshing…' : 'Refresh'}

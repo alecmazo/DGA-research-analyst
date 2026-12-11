@@ -78,10 +78,6 @@ export function TranscriptsPage() {
   const [ytPerson, setYtPerson] = useState('')
   const [ytBusy, setYtBusy] = useState(false)
 
-  const [backfillYears, setBackfillYears] = useState(3)
-  const [syncQuarters, setSyncQuarters] = useState(4)
-  const [syncMax, setSyncMax] = useState(80)
-  const [jobBusy, setJobBusy] = useState(false)
   const [openDoc, setOpenDoc] = useState<OpenTranscript | null>(null)
   const [focus, setFocus] = useState<{ id: string; nonce: number } | null>(null)
   const [cleanupOpen, setCleanupOpen] = useState(false)
@@ -197,83 +193,11 @@ export function TranscriptsPage() {
     }
   }
 
-  const runBackfill = async () => {
-    setJobBusy(true)
-    setErr(null)
-    setStatus('Starting history backfill…')
-    try {
-      const j = await api<{ job_id?: string }>(
-        '/api/transcripts/calls/backfill',
-        {
-          method: 'POST',
-          body: JSON.stringify({ years: backfillYears }),
-        },
-      )
-      if (j.job_id) {
-        const st = await pollJob(j.job_id, '/api/transcripts/calls/sync')
-        if (st === 'timeout') return
-      }
-      setStatus('✓ Backfill finished')
-      await load()
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Backfill failed')
-    } finally {
-      setJobBusy(false)
-    }
-  }
-
-  const runSync = async (mode: 'gap' | 'latest' | 'topup') => {
-    setJobBusy(true)
-    setErr(null)
-    setStatus(
-      mode === 'gap' ? 'Filling gap…' : mode === 'topup' ? 'Topping up stale calls…' : 'Latest calls…',
-    )
-    try {
-      const topup = (data?.needs_topup || []).filter(Boolean)
-      const j = await api<{ job_id?: string }>('/api/transcripts/calls/sync', {
-        method: 'POST',
-        body: JSON.stringify({
-          mode: mode === 'gap' ? 'gap' : 'latest',
-          max_quarters: syncQuarters,
-          max_names: mode === 'topup' ? Math.max(syncMax, topup.length || 80) : syncMax,
-          allow_grok: 0,
-          prefer_stale: true,
-          tickers: mode === 'topup' && topup.length ? topup : undefined,
-        }),
-      })
-      if (j.job_id) {
-        const st = await pollJob(j.job_id, '/api/transcripts/calls/sync')
-        if (st === 'timeout') return
-      }
-      setStatus('✓ Sync finished')
-      await load()
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Sync failed')
-    } finally {
-      setJobBusy(false)
-    }
-  }
-
-  const stopJobs = async () => {
-    try {
-      await api('/api/transcripts/calls/sync/cancel-all', { method: 'POST' })
-      setStatus('Stop requested')
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Stop failed')
-    }
-  }
-
   const fresh = data?.freshness_summary || {}
   const uni =
     data?.universe && typeof data.universe === 'object'
       ? data.universe
       : null
-  const uniBadge =
-    uni != null
-      ? `${uni.indexed ?? 0}/${uni.saved_reports ?? 0}`
-      : typeof data?.universe === 'number'
-        ? String(data.universe)
-        : '—'
 
   const coverage = Array.isArray(data?.coverage) ? data!.coverage! : []
 
@@ -341,8 +265,7 @@ export function TranscriptsPage() {
 
           <TranscriptAsk openDoc={openDoc} />
 
-          <div className={styles.grid2}>
-            <Panel title="Ingest a YouTube transcript" badge="~$0.02–0.05">
+          <Panel title="Ingest a YouTube transcript" badge="~$0.02–0.05">
               <p className={styles.hint}>
                 Paste a YouTube URL (interview, keynote, fireside). We pull the
                 transcript and extract companies mentioned.
@@ -379,95 +302,7 @@ export function TranscriptsPage() {
                   ))}
                 </ul>
               )}
-            </Panel>
-
-            <Panel title="Earnings-call index" badge={uniBadge}>
-              <p className={styles.hint}>
-                Index earnings calls for saved-report tickers. Backfill, gap
-                fill, and top-up use Fool / FMP / AV.
-              </p>
-              <div className={styles.actions}>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  disabled={jobBusy}
-                  onClick={() => void runBackfill()}
-                >
-                  📚 Backfill
-                </Button>
-                <label className={styles.lbl}>
-                  years
-                  <input
-                    type="number"
-                    min={1}
-                    max={20}
-                    value={backfillYears}
-                    onChange={(e) => setBackfillYears(Number(e.target.value))}
-                    className={styles.num}
-                  />
-                </label>
-              </div>
-              <div className={styles.actions}>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  disabled={jobBusy}
-                  onClick={() => void runSync('gap')}
-                >
-                  🕳 Fill gap
-                </Button>
-              </div>
-              <div className={styles.actions}>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  disabled={jobBusy}
-                  onClick={() => void runSync('topup')}
-                >
-                  ⚡ Top up stale
-                </Button>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={jobBusy}
-                  onClick={() => void runSync('latest')}
-                >
-                  Latest calls
-                </Button>
-                <label className={styles.lbl}>
-                  qtrs
-                  <input
-                    type="number"
-                    min={1}
-                    max={8}
-                    value={syncQuarters}
-                    onChange={(e) => setSyncQuarters(Number(e.target.value))}
-                    className={styles.num}
-                  />
-                </label>
-                <label className={styles.lbl}>
-                  max
-                  <input
-                    type="number"
-                    min={5}
-                    max={120}
-                    value={syncMax}
-                    onChange={(e) => setSyncMax(Number(e.target.value))}
-                    className={styles.num}
-                  />
-                </label>
-                {jobBusy && (
-                  <Button size="sm" variant="ghost" onClick={() => void stopJobs()}>
-                    ⏹ Stop
-                  </Button>
-                )}
-              </div>
-              {data?.cost_hint != null && (
-                <p className={styles.hint}>{asText(data.cost_hint)}</p>
-              )}
-              {data?.note && <p className={styles.hint}>{asText(data.note)}</p>}
-            </Panel>
-          </div>
+          </Panel>
 
           <div className={styles.kpiRow}>
             {Object.entries(fresh).map(([k, v]) => (
@@ -496,7 +331,7 @@ export function TranscriptsPage() {
             {!coverage.length ? (
               <Empty
                 title="No call chunks indexed yet"
-                sub="Run Backfill or Fill gap above to populate the earnings-call index."
+                sub="Refresh all, beside the desk watchlist and saved reports, fills calls from 2023 on."
               />
             ) : (
               <div className={styles.tableWrap}>

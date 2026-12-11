@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import re
+from datetime import date, datetime, timedelta, timezone
+
 _SOURCE_LABELS = {
     "motley_fool": "Motley Fool",
     "fool": "Motley Fool",
@@ -137,3 +140,140 @@ def split_calls(folders: list[dict], watchlist: list[str]) -> tuple[list[dict], 
         if str(folder.get("label") or "").strip().upper() not in seen
     ]
     return watch, rest
+
+
+# A call older than this has usually been followed by a newer one.
+CALL_CURRENT_DAYS = 150
+CALL_MIN_YEAR = 2023
+_QUARTER_TAG = re.compile(r"(20\d{2})Q([1-4])")
+
+
+def recent_quarters(now, n: int, *, include_current: bool = False,
+                    min_year: int | None = None) -> list[tuple[int, int]]:
+    """Newest calendar quarters first. Stops before `min_year` when set."""
+    y, q = int(now.year), (int(now.month) - 1) // 3 + 1
+    if not include_current:
+        q -= 1
+        if q == 0:
+            q, y = 4, y - 1
+    out: list[tuple[int, int]] = []
+    floor = int(min_year) if min_year else None
+    for _ in range(max(1, int(n or 1))):
+        if floor is not None and y < floor:
+            break
+        out.append((y, q))
+        q -= 1
+        if q == 0:
+            q, y = 4, y - 1
+    return out
+
+
+def _as_date(value) -> date | None:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    raw = str(value or "")[:10]
+    if len(raw) == 10 and raw[4] == "-" and raw[7] == "-":
+        try:
+            return date.fromisoformat(raw)
+        except ValueError:
+            return None
+    return None
+
+
+def _quarter_proxy(quarter: str) -> date | None:
+    tag = re.sub(r"\s+", "", str(quarter or "")).upper()
+    match = _QUARTER_TAG.search(tag)
+    if not match:
+        flipped = re.search(r"Q([1-4])(20\d{2})", tag)
+        if not flipped:
+            return None
+        year, quart = int(flipped.group(2)), int(flipped.group(1))
+    else:
+        year, quart = int(match.group(1)), int(match.group(2))
+    month = quart * 3
+    return date(year, month, 28)
+
+
+def _call_day(item: dict) -> date | None:
+    found = _as_date(item.get("call_date"))
+    if found:
+        return found
+    return _quarter_proxy(str(item.get("quarter") or ""))
+
+
+def call_is_current(items: list[dict] | None, *, today: date | None = None,
+                    window_days: int = CALL_CURRENT_DAYS) -> bool:
+    """True when the newest indexed call is from 2023 on and still the latest."""
+    today = today or date.today()
+    latest: date | None = None
+    for item in items or []:
+        day = _call_day(item)
+        if day is None or day.year < CALL_MIN_YEAR:
+            continue
+        if latest is None or day > latest:
+            latest = day
+    if latest is None:
+        return False
+    age = (today - latest).days
+    return 0 <= age <= int(window_days)
+
+
+def followed_calls(folders: list[dict], tickers: list[str], *,
+                   today: date | None = None) -> tuple[list[dict], list[dict]]:
+    """Desk watchlist and saved reports, in that order, including names with no calls.
+
+    `current` is the checkmark: the latest indexed call is the one on file.
+    """
+    watch, rest = split_calls(folders, tickers)
+    by_label = {
+        str(folder.get("label") or "").strip().upper(): folder
+        for folder in watch
+    }
+    ordered: list[dict] = []
+    seen: set[str] = set()
+    for raw in tickers or []:
+        ticker = str(raw or "").strip().upper()
+        if not ticker or ticker in seen:
+            continue
+        seen.add(ticker)
+        source = by_label.get(ticker) or {"label": ticker, "count": 0, "items": []}
+        folder = dict(source)
+        items = list(folder.get("items") or [])
+        folder["items"] = items
+        folder["count"] = len(items)
+        folder["current"] = call_is_current(items, today=today)
+        ordered.append(folder)
+    return ordered, rest
+
+
+def refresh_due(record, now: datetime, *, interval_days: int = 90,
+                claim_hours: int = 6, retry_days: int = 7) -> bool:
+    """Whether the quarterly earnings-call check should run.
+
+    A finished run waits `interval_days`. A run still marked in progress can
+    be claimed again after `claim_hours`. A failed run retries after `retry_days`.
+    """
+    rec = record if isinstance(record, dict) else {}
+    raw = str(rec.get("ts") or "").strip()
+    if not raw:
+        return True
+    try:
+        last = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return True
+    if last.tzinfo is not None:
+        last = last.astimezone(timezone.utc).replace(tzinfo=None)
+    moment = now
+    if moment.tzinfo is not None:
+        moment = moment.astimezone(timezone.utc).replace(tzinfo=None)
+    age = moment - last
+    if age.total_seconds() < 0:
+        return False
+    ok = rec.get("ok")
+    if ok is None:
+        return age >= timedelta(hours=claim_hours)
+    if ok is False:
+        return age >= timedelta(days=retry_days)
+    return age >= timedelta(days=interval_days)

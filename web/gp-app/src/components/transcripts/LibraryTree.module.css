@@ -30,6 +30,22 @@
   font-size: 13px;
 }
 
+.sectionHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sectionHead .root {
+  flex: 1;
+  width: auto;
+}
+
+.mark {
+  color: #1f7a3a;
+  font-weight: 800;
+}
+
 .root,
 .folder,
 .item {
