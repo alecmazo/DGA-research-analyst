@@ -645,6 +645,7 @@ export type SavedReport = {
     upside_pct?: number | null
     generated_at?: string | null
     rating?: string | null
+    value_basis?: string | null
   }[]
 }
 

@@ -11589,6 +11589,12 @@ def _analyze_ticker_impl(ticker: str, *, system_prompt: str, generate_gamma: boo
         "Key Metrics come from VERIFIED FINANCIAL DATA in this message. "
         "Do not use a price, a market cap, a headline, or a quarter that is not in this message.\n"
     )
+    if _prov == "local":
+        try:
+            from api.domains.local_value import fair_for, valuation_block
+            user_msg += valuation_block(fair_for(ticker))
+        except Exception as _ve:
+            print(f"   ⚠️  Local valuation block failed: {_ve!s:.120}", flush=True)
 
     if prepare_only:
         out = {

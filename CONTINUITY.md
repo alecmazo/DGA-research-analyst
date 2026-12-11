@@ -441,6 +441,7 @@ same repo is worked on the Mac mini at home, a laptop, and Railway deploys.
 | **Drop Gemma 12B** | **`ui862-20261210-drop-gemma12`** | Gemma 12B is no longer a local model choice. GPT-oss and Gemma 26B remain. |
 | **Local list price** | **`ui863-20261210-local-list-price`** | Saved Local Reports uses the cover price, then the latest quote. A sentence after "current price" no longer becomes the last. |
 | **Credit stress** | **`ui864-20261210-credit-stress`** | Credit has a Stress tab. It ranks the ICE Clear Credit end-of-day settlement against par. Names still below par on the 500 coupon lead the list. |
+| **Local value** | **`ui865-20261210-local-value`** | A saved local target is the peer-multiple value. A rich multiple is below the price. Peak earnings are not a bargain. No peer edge leaves the target at the price. |
 | **Railway Pro** | (hosting, no build bump) | Workspace is Pro as of 2026-10-22, upgraded from Hobby. Single-process start and malloc trim stay. |
 | **Mobile Markets news** | phone OTA `mobile-ui32-markets-news-20261015` (no WEB_BUILD_VERSION bump) | Earnings and Market Wire moved from Research to Markets. Daily Brief removed from Markets. Market Pulse is GET /api/market/pulse (Yahoo/Google RSS, no LLM), ranked by |day %|. Desktop unchanged. |
 | **Mobile podcasts** | phone OTA `mobile-ui33-podcast-shows-20261026` (no WEB_BUILD_VERSION bump) | The phone player has DGA HiTech and Systems Over Goals Daily. Each episode plays its own file. Daily rows show the episode title. |
@@ -651,4 +652,4 @@ On This Mac, the card under Compare builds a ten-name book from saved local note
 - UI: Saved Reports `vN` / Δ pills; report modal delta banner + thesis timeline; Financials Value Rank spark from `ticker_metric_snapshots`.
 - APIs: `GET /api/report/{ticker}/history`, `GET /api/report/{ticker}/version/{id}`.
 
-*Last updated: 2026-12-10 · Agent: Cursor · Built: `ui864-20261210-credit-stress` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui865-YYYYMMDD-slug`*
+*Last updated: 2026-12-10 · Agent: Cursor · Built: `ui865-20261210-local-value` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui866-YYYYMMDD-slug`*

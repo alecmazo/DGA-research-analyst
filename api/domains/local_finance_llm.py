@@ -68,6 +68,9 @@ Write these sections, in order, then stop:
 Table: company, ticker, date, price, previous close, market cap, rating
 (Strong Buy, Buy, Hold, or Sell), 12-month price target, upside versus
 the price in the user message, and one-sentence thesis.
+The 12-month target is FAIR_VALUE from the user message. Copy it.
+Upside is negative when FAIR_VALUE is below the price. Hold is ordinary.
+Buy only if FAIR_VALUE is at least 15% above the price. Do not raise FAIR_VALUE.
 
 # Section 1 — Investment summary
 One paragraph with the rating, the target, and the single main reason.
@@ -97,14 +100,15 @@ recompute it.
 Only the trajectory that is visible in the printed rows.
 
 # Section 7 — Valuation
-One DCF: state the (E) assumptions, show the bridge to a per-share
-value, and say how that relates to the 12-month target.
-Then copy the comparable-company table from the user message. Do not
-add peers. Do not relabel those figures as forward estimates.
+The valuation is FAIR_VALUE. State the basis line from the user message.
+Do not replace it with a DCF. Then copy the comparable-company table
+from the user message. Do not add peers. Do not relabel those figures
+as forward estimates.
 
 # Section 8 — Bull, base, bear
-Three cases with a probability and a price. State the weighted value.
-The 12-month target has to agree with it.
+Three cases with a probability and a price. The bear price is below
+the current price. The three prices may not all sit above the current
+price. Their probability-weighted value equals FAIR_VALUE.
 
 # Section 9 — Risks
 The material risks supported by the filings and the headlines in the

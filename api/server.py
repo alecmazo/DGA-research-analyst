@@ -9245,7 +9245,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui864-20261210-credit-stress"
+WEB_BUILD_VERSION = "ui865-20261210-local-value"
 
 
 @app.get("/api/build")
@@ -10657,7 +10657,7 @@ def _local_row_prices(stored_pt, stored_up, md: str) -> dict:
         }
 
 
-def _local_saved_views(row: dict) -> list[dict]:
+def _local_saved_views(row: dict, fair: dict | None = None) -> list[dict]:
     """One target per local model. Older single-column notes count as one."""
     from api.domains.local_finance_llm import (
         coerce_local_runs,
@@ -10674,11 +10674,15 @@ def _local_saved_views(row: dict) -> list[dict]:
         upside_pct=row.get("local_upside_pct"),
         report_date=row.get("local_report_date"),
     )
+    if fair is None and row.get("ticker"):
+        from api.domains.local_value import fair_for
+        fair = fair_for(str(row.get("ticker") or ""))
+    from api.domains.local_value import apply_local_value
     views: list[dict] = []
     for view in ordered_local_runs(runs):
         md = view.get("report_md") or ""
         prices = _local_row_prices(view.get("price_target"), view.get("upside_pct"), md)
-        views.append({
+        views.append(apply_local_value({
             "model": view.get("model"),
             "generated_at": view.get("generated_at"),
             "report_date": view.get("report_date"),
@@ -10688,7 +10692,7 @@ def _local_saved_views(row: dict) -> list[dict]:
             "current_price": prices.get("current_price"),
             "pct_change": prices.get("pct_change"),
             "report_md": md,
-        })
+        }, fair))
     return views
 
 
@@ -10748,7 +10752,10 @@ def local_reports_list(request: Request):
                        AND archived IS NOT TRUE
                      ORDER BY local_generated_at DESC NULLS LAST
                 """)
-                for r in cur.fetchall() or []:
+                fetched = [dict(r) for r in cur.fetchall() or []]
+                from api.domains.local_value import warm
+                warm([str(r.get("ticker") or "") for r in fetched])
+                for r in fetched:
                     rows.append(_local_list_row(r))
         except Exception as exc:
             print(f"[local] report list failed: {exc!s:.180}", flush=True)
@@ -10851,8 +10858,10 @@ def local_book(request: Request):
                            )
                        AND archived IS NOT TRUE
                 """)
-                for raw in cur.fetchall() or []:
-                    row = dict(raw)
+                fetched = [dict(raw) for raw in cur.fetchall() or []]
+                from api.domains.local_value import warm
+                warm([str(raw.get("ticker") or "") for raw in fetched])
+                for row in fetched:
                     views = _local_saved_views(row)
                     if not views:
                         continue

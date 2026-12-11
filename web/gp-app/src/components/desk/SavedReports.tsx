@@ -348,7 +348,7 @@ export function SavedReports({
                 <button
                   type="button"
                   className={`${styles.thSort} ${styles.thSortRight} ${sortKey === 'upside' ? styles.thSortOn : ''}`}
-                  title={local ? 'Sort by the newest local target vs live last' : 'Sort by Grok 12m upside vs live last — largest first'}
+                  title={local ? 'Sort by peer value versus the live last. A rich name is negative.' : 'Sort by Grok 12m upside vs live last — largest first'}
                   onClick={() => clickSort('upside')}
                 >
                   TGT / Upside
@@ -561,7 +561,7 @@ export function SavedReports({
                                 key={view.model}
                                 type="button"
                                 className={`${styles.tgtLine} ${styles.tgtBtn}`}
-                                title={`${view.model} 12m target vs live last`}
+                                title={`${view.model}: ${view.value_basis || 'peer value'} vs live last`}
                                 onClick={(e) => {
                                   e.stopPropagation()
                                   openRep(rep.ticker, view.model)
