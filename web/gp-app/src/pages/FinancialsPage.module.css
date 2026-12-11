@@ -603,6 +603,14 @@
   margin-top: 10px;
 }
 
+.chartStack {
+  grid-template-columns: 1fr;
+}
+
+.chartStack .chartCard {
+  grid-column: auto;
+}
+
 .chartCard {
   position: relative;
   grid-column: span 3;

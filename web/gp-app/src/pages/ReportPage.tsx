@@ -18,7 +18,6 @@ import { shortModelLabel } from '@/lib/localOllama'
 import { grokEarningsHref } from '@/lib/grokEarnings'
 import { renderMd, reportMarkdown } from '@/lib/md'
 import { PrintLetterhead } from '@/components/brand/PrintLetterhead'
-import { CompanyDashboard } from './financials/CompanyDashboard'
 import { ReportFlow } from './ReportFlow'
 import styles from './ReportPage.module.css'
 
@@ -756,11 +755,6 @@ export function ReportPage() {
         {err && <div className={styles.err}>{err}</div>}
         {!loading && !err && shownMd && (
           <>
-            {(isolated || shownProvider === 'local') && ticker && (
-              <section className={styles.finAddendum} aria-label="Company dashboard">
-                <CompanyDashboard ticker={ticker} snapshot />
-              </section>
-            )}
             <ReportFlow
               ticker={ticker}
               markdown={shownMd}

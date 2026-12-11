@@ -100,10 +100,14 @@ recompute it.
 Only the trajectory that is visible in the printed rows.
 
 # Section 7 — Valuation
-This section is the model in the VALUATION block. If the method is a DCF,
-show revenue growth, the FCF margin, WACC, terminal growth, the five
-explicit years, and the base, bull, and bear values. If the method is
-earnings, show year-ahead earnings, the multiple, and the three values.
+This section is the model in the VALUATION block. If the method is a bank,
+show book value per share, net income, ROE, the efficiency ratio when the
+block includes one, and the justified price-to-book. A bank is never valued
+on free cash flow. Do not print an FCF yield or a cash-flow discount.
+If the method is a DCF, show revenue growth, the FCF margin, WACC, terminal
+growth, the five explicit years, and the base, bull, and bear values. If
+the method is earnings, show year-ahead earnings, the multiple, and the
+three values.
 The cover target is the base case, FAIR_VALUE. Do not invent a second
 model and do not replace FAIR_VALUE with a higher number. Then copy the
 comparable-company table from the user message. Do not add peers.

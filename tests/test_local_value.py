@@ -74,10 +74,35 @@ def test_negative_free_cash_flow_without_earnings_stays_unset():
     }) is None
 
 
+def test_a_bank_is_valued_on_book_and_roe_not_free_cash_flow():
+    fair = risk_reward({
+        "price": 110,
+        "revenue": 1.6e11,
+        "free_cash_flow": 2e10,
+        "net_income": 1.4e10,
+        "equity": 2.12e11,
+        "operating_income": 4e10,
+        "shares": 1.9e9,
+        "eps": 7,
+        "cash": 1e10,
+        "debt": 4e11,
+        "bank": True,
+        "history": _history(),
+        "equity_history": [(2022, 2.0e11), (2023, 2.05e11), (2024, 2.08e11), (2025, 2.12e11)],
+    })
+    assert fair["method"] == "bank"
+    assert fair["price"] < 110
+    assert "Free cash flow is not used" in fair["basis"]
+    assert "ROE" in fair["basis"]
+    assert "Efficiency ratio" in fair["basis"]
+    assert fair["bull"] > fair["price"] > fair["bear"]
+
+
 def test_the_local_prompt_copies_the_base_case_dcf():
     assert "FAIR_VALUE" in LOCAL_NOTE_SYSTEM
     assert "Do not raise FAIR_VALUE" in LOCAL_NOTE_SYSTEM
     assert "This section is the model in the VALUATION block" in LOCAL_NOTE_SYSTEM
+    assert "A bank is never valued" in LOCAL_NOTE_SYSTEM
     assert "Do not average the three prices" in LOCAL_NOTE_SYSTEM
     block = valuation_block({
         "price": 80.0,

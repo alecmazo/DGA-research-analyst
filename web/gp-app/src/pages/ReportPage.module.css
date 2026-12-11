@@ -461,8 +461,42 @@
   border-bottom: 1px solid var(--border-subtle, #e2e8f0);
 }
 
-.sectionCharts {
-  margin: 4px 0 8px;
+.sectionSplit {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(260px, 0.72fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.sectionSide {
+  position: sticky;
+  top: 12px;
+  min-width: 0;
+}
+
+.mdInSplit {
+  max-width: none;
+  margin: 0;
+}
+
+.bankRatios {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary, #0a1628);
+}
+
+@media (max-width: 900px) {
+  .sectionSplit {
+    grid-template-columns: 1fr;
+  }
+
+  .sectionSide {
+    position: static;
+  }
 }
 
 .sectionLabel {
@@ -711,6 +745,15 @@
     border-bottom: 0;
     margin-bottom: 0;
     padding-bottom: 0;
+  }
+
+  .sectionSplit {
+    display: block;
+  }
+
+  .sectionSide {
+    position: static;
+    margin-top: 8px;
   }
 
   .md {

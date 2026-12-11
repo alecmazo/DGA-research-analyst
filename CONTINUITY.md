@@ -444,6 +444,7 @@ same repo is worked on the Mac mini at home, a laptop, and Railway deploys.
 | **Local value** | **`ui865-20261210-local-value`** | A saved local target is the peer-multiple value. A rich multiple is below the price. Peak earnings are not a bargain. No peer edge leaves the target at the price. |
 | **Base case** | **`ui866-20261211-ms-target`** | A saved local target is the base case, with a bull and a bear. Local reports open on the company dashboard. Frontier sections carry the matching financials chart. Continue unfinished resumes a GuruFocus batch. |
 | **MS target** | **`ui867-20261211-ms-card`** | The local saved-report card shows Morgan Stanley's published 12-month target and the upside versus the live last. |
+| **Report flow** | **`ui868-20261211-report-flow`** | A local report no longer opens on a second copy of the financials snapshot. Section 5 shows one income chart beside the annual and quarterly tables, and the balance sheet chart stands alone. A bank is valued on book value and ROE. |
 | **Railway Pro** | (hosting, no build bump) | Workspace is Pro as of 2026-10-22, upgraded from Hobby. Single-process start and malloc trim stay. |
 | **Mobile Markets news** | phone OTA `mobile-ui32-markets-news-20261015` (no WEB_BUILD_VERSION bump) | Earnings and Market Wire moved from Research to Markets. Daily Brief removed from Markets. Market Pulse is GET /api/market/pulse (Yahoo/Google RSS, no LLM), ranked by |day %|. Desktop unchanged. |
 | **Mobile podcasts** | phone OTA `mobile-ui33-podcast-shows-20261026` (no WEB_BUILD_VERSION bump) | The phone player has DGA HiTech and Systems Over Goals Daily. Each episode plays its own file. Daily rows show the episode title. |
@@ -654,4 +655,4 @@ On This Mac, the card under Compare builds a ten-name book from saved local note
 - UI: Saved Reports `vN` / Δ pills; report modal delta banner + thesis timeline; Financials Value Rank spark from `ticker_metric_snapshots`.
 - APIs: `GET /api/report/{ticker}/history`, `GET /api/report/{ticker}/version/{id}`.
 
-*Last updated: 2026-12-11 · Agent: Cursor · Built: `ui867-20261211-ms-card` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui868-YYYYMMDD-slug`*
+*Last updated: 2026-12-11 · Agent: Cursor · Built: `ui868-20261211-report-flow` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui869-YYYYMMDD-slug`*

@@ -123,12 +123,66 @@ def _pack(price: float, base: float, bull: float | None, bear: float | None, met
     }
 
 
+def _is_bank(industry: str | None) -> bool:
+    return "bank" in (industry or "").lower()
+
+
+def _bank_value(subject: dict, price: float, shares: float) -> dict | None:
+    """Book value and ROE. Free cash flow is not a bank valuation."""
+    equity = _num(subject.get("equity"))
+    income = _num(subject.get("net_income"))
+    if equity is None or equity <= 0 or income is None or shares <= 0:
+        return None
+    bvps = equity / shares
+    roe = income / equity
+    growth_raw = _cagr(subject.get("equity_history"))
+    growth = _clip_growth(growth_raw if growth_raw is not None else 0.03)
+    if growth >= KE - 0.01:
+        growth = KE - 0.015
+    growth_note = (
+        f"Book grew {growth_raw * 100:.1f}% a year, used at {growth * 100:.1f}%"
+        if growth_raw is not None
+        else "Book growth is not in the store, so the fade is 3%"
+    )
+
+    def multiple(rate: float, fade: float) -> float:
+        fade = _clip_growth(fade)
+        if fade >= KE - 0.01:
+            fade = KE - 0.015
+        raw = (rate - fade) / (KE - fade) if rate > fade else max(rate, 0.0) / KE
+        return max(0.2, min(3.5, raw))
+
+    pb = multiple(roe, growth)
+    base = bvps * pb
+    bull = bvps * multiple(roe + 0.015, growth + 0.01)
+    bear = bvps * multiple(roe - 0.02, growth - 0.01)
+    if base <= 0:
+        return None
+    revenue = _num(subject.get("revenue"))
+    operating = _num(subject.get("operating_income"))
+    efficiency = ""
+    if revenue is not None and revenue > 0 and operating is not None:
+        ratio = (revenue - operating) / revenue
+        efficiency = f" Efficiency ratio {ratio * 100:.1f}%."
+    basis = (
+        f"Bank. Book value per share ${bvps:.2f}. Net income ${income / 1e9:.2f}bn. "
+        f"ROE {roe * 100:.1f}%. Justified {pb:.2f}x book at a {KE * 100:.0f}% cost of equity. "
+        f"{growth_note}.{efficiency} Free cash flow is not used. "
+        f"Bull ${_round_px(bull):.2f}. Bear ${_round_px(bear):.2f}."
+    )
+    return _pack(price, base, bull, bear, "bank", basis)
+
+
 def risk_reward(subject: dict) -> dict | None:
     """Base, bull, and bear. The published target is the base case."""
     price = _num(subject.get("price"))
     if price is None or price <= 0:
         return None
     shares = _shares(subject.get("shares"), price)
+    if subject.get("bank") and shares:
+        bank = _bank_value(subject, price, shares)
+        if bank is not None:
+            return bank
     revenue = _num(subject.get("revenue"))
     fcf = _num(subject.get("free_cash_flow"))
     eps = _num(subject.get("eps"))
@@ -152,7 +206,8 @@ def risk_reward(subject: dict) -> dict | None:
     dcf_base = dcf_bull = dcf_bear = None
     wacc = None
     if (
-        margin is not None
+        not subject.get("bank")
+        and margin is not None
         and FCF_DCF_MIN <= margin <= FCF_DCF_MAX
         and shares
         and revenue
@@ -261,8 +316,11 @@ def valuation_block(fair: dict | None) -> str:
         "FAIR_VALUE is below the price. Hold is the ordinary rating. "
         "Buy only if FAIR_VALUE is at least 15% above CURRENT_PRICE. "
         "If FAIR_VALUE is below CURRENT_PRICE, the rating is Hold or Sell. "
-        "Section 7 is this model. Show the drivers, WACC or the multiple, terminal growth "
-        "when the method is the DCF, and the base, bull, and bear values. "
+        "Section 7 is this model. When METHOD is bank, show book value per share, "
+        "net income, ROE, the efficiency ratio when BASIS includes one, and the "
+        "justified price-to-book. Do not discount free cash flow for a bank. "
+        "When METHOD is dcf, show the drivers, WACC, terminal growth, and the "
+        "base, bull, and bear values. "
         "Probabilities are 25% bull, 50% base, 25% bear. "
         "The bear price is BEAR. The bull price is BULL.\n"
     )
@@ -322,9 +380,10 @@ def _load_many(tickers: list[str]) -> dict[str, dict | None]:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute(
                 """
-                SELECT ticker, fy, revenue, net_income, diluted_eps, free_cash_flow,
-                       diluted_shares, shares_outstanding, cash, short_term_investments,
-                       total_debt, long_term_debt, short_term_debt, currency, converted
+                SELECT ticker, fy, revenue, net_income, operating_income, diluted_eps,
+                       free_cash_flow, diluted_shares, shares_outstanding, cash,
+                       short_term_investments, stockholders_equity, total_debt,
+                       long_term_debt, short_term_debt, currency, converted
                   FROM company_financials
                  WHERE ticker = ANY(%s) AND period_type = 'annual'
                  ORDER BY ticker, period_end DESC
@@ -335,10 +394,24 @@ def _load_many(tickers: list[str]) -> dict[str, dict | None]:
             for row in cur.fetchall() or []:
                 key = (row.get("ticker") or "").upper()
                 grouped.setdefault(key, []).append(dict(row))
+            cur.execute(
+                """
+                SELECT symbol, industry
+                  FROM security_meta
+                 WHERE symbol = ANY(%s)
+                """,
+                (tickers,),
+            )
+            industries = {
+                (row.get("symbol") or "").upper(): row.get("industry")
+                for row in cur.fetchall() or []
+            }
         quotes = comps._quotes(tickers)
         out: dict[str, dict | None] = {}
         for ticker in tickers:
-            out[ticker] = risk_reward(_subject(grouped.get(ticker) or [], quotes.get(ticker)))
+            subject = _subject(grouped.get(ticker) or [], quotes.get(ticker))
+            subject["bank"] = _is_bank(industries.get(ticker))
+            out[ticker] = risk_reward(subject)
         return out
     except Exception as exc:
         print(f"[local-value] {exc!s:.160}", flush=True)
@@ -354,12 +427,15 @@ def _subject(rows: list[dict], price) -> dict:
     usable = [row for row in rows if _usable_row(row)]
     latest = next((row for row in usable if (_num(row.get("revenue")) or 0) > 0), None)
     history = []
+    equity_history = []
     for row in usable:
         year = _num(row.get("fy"))
         sales = _num(row.get("revenue"))
-        if year is None or sales is None or sales <= 0:
-            continue
-        history.append((year, sales))
+        if year is not None and sales is not None and sales > 0:
+            history.append((year, sales))
+        book = _num(row.get("stockholders_equity"))
+        if year is not None and book is not None and book > 0:
+            equity_history.append((year, book))
     if latest is None:
         return {"price": price, "history": history}
     cash = _num(latest.get("cash"))
@@ -386,5 +462,8 @@ def _subject(rows: list[dict], price) -> dict:
         "shares": shares,
         "cash": cash_total,
         "debt": debt,
+        "equity": latest.get("stockholders_equity"),
+        "operating_income": latest.get("operating_income"),
         "history": history,
+        "equity_history": equity_history,
     }

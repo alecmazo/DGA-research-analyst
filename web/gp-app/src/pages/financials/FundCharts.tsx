@@ -425,12 +425,15 @@ export function FundCharts({
   nextEarningsDate,
   trailing,
   which,
+  layout = 'grid',
 }: {
   series: DashSeriesPoint[]
   nextEarningsDate?: string | null
   trailing?: ReactNode
   /** When set, only these cards. The financials page leaves this empty. */
   which?: FundChartId[]
+  /** Stack the cards in one column beside a report table. */
+  layout?: 'grid' | 'stack'
 }) {
   if (!series.length) {
     if (!trailing) return null
@@ -638,7 +641,7 @@ export function FundCharts({
   const shown = which?.length ? charts.filter((chart) => which.includes(chart.id)) : charts
   if (!shown.length && !trailing) return null
   return (
-    <div className={styles.chartGrid}>
+    <div className={layout === 'stack' ? `${styles.chartGrid} ${styles.chartStack}` : styles.chartGrid}>
       {shown.map((c) => (
         <ChartCard key={c.id} cfg={c} />
       ))}

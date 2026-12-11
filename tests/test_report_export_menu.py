@@ -19,7 +19,11 @@ def test_report_export_is_a_pulldown():
     assert "window.close()" not in src
     assert ">Close<" not in src
     assert 'className={styles.gamma}' not in src
-    assert '<CompanyDashboard ticker={ticker} snapshot />' in src
+    assert '<CompanyDashboard ticker={ticker} snapshot />' not in src
+    flow = (ROOT / "web/gp-app/src/pages/ReportFlow.tsx").read_text(encoding="utf-8")
+    assert "sectionSplit" in flow
+    assert "isValuation" in flow
+    assert "SeriesPanel" not in flow
     dash = (ROOT / "web/gp-app/src/pages/financials/CompanyDashboard.tsx").read_text(encoding="utf-8")
     assert "snapshot ? 'annual'" in dash
     assert "fin-dash-snapshot" in dash
