@@ -105,6 +105,8 @@ type Props = {
   reloadKey?: number
   /** Read-only annual dashboard under a saved report. */
   snapshot?: boolean
+  /** Narrow column beside a report. Cards stack, one per row. */
+  rail?: boolean
 }
 
 export function CompanyDashboard({
@@ -116,6 +118,7 @@ export function CompanyDashboard({
   onViewed,
   reloadKey = 0,
   snapshot = false,
+  rail = false,
 }: Props) {
   const shownPeriod: PeriodType = snapshot ? 'annual' : period
   const [input, setInput] = useState(ticker)
@@ -433,15 +436,8 @@ export function CompanyDashboard({
     </div>
   )
 
-  return (
-    <CollapsibleCard
-      id={snapshot ? 'fin-dash-snapshot' : 'fin-dash-panel'}
-      title="📊 Company Dashboard"
-      badge={snapshot ? 'Annual' : undefined}
-      action={snapshot ? undefined : action}
-      defaultOpen
-      compact
-    >
+  const dashboard = (
+    <>
       {err && <div className={styles.inlineErr}>{err}</div>}
       {loading && !dash && <Spinner label={`Loading ${ticker || input}…`} />}
       {loading && dash && (
@@ -718,6 +714,7 @@ export function CompanyDashboard({
                 series={dash.series}
                 nextEarningsDate={dash.next_earnings_date}
                 trailing={valueCard}
+                layout={rail ? 'stack' : 'grid'}
               />
               {typeof dash.notes === 'object' &&
                 dash.notes &&
@@ -848,6 +845,21 @@ export function CompanyDashboard({
           )}
         </>
       )}
+    </>
+  )
+
+  if (rail) return <div className={styles.rail}>{dashboard}</div>
+
+  return (
+    <CollapsibleCard
+      id={snapshot ? 'fin-dash-snapshot' : 'fin-dash-panel'}
+      title="📊 Company Dashboard"
+      badge={snapshot ? 'Annual' : undefined}
+      action={snapshot ? undefined : action}
+      defaultOpen
+      compact
+    >
+      {dashboard}
     </CollapsibleCard>
   )
 }

@@ -18,6 +18,7 @@ import { shortModelLabel } from '@/lib/localOllama'
 import { grokEarningsHref } from '@/lib/grokEarnings'
 import { renderMd, reportMarkdown } from '@/lib/md'
 import { PrintLetterhead } from '@/components/brand/PrintLetterhead'
+import { CompanyDashboard } from './financials/CompanyDashboard'
 import { ReportFlow } from './ReportFlow'
 import styles from './ReportPage.module.css'
 
@@ -305,6 +306,7 @@ export function ReportPage() {
     return stampCoverPrice(md, quotePx, quote?.as_of)
   }, [md, viewId, quotePx, quote?.as_of])
   const shownProvider = isolated ? 'local' : (data?.provider || provider).toLowerCase()
+  const showRail = (isolated || shownProvider === 'local') && !!ticker
   const localModel = (data?.model || 'gpt-oss-20b-finance').trim()
   const localLabel = `local · ${localModel}`
   const printName = isolated || shownProvider === 'local' ? localLabel : printEngineName(shownProvider)
@@ -750,22 +752,27 @@ export function ReportPage() {
         </div>
       )}
 
-      <div className={styles.body}>
-        {loading && <div className={styles.empty}>Loading report…</div>}
-        {err && <div className={styles.err}>{err}</div>}
-        {!loading && !err && shownMd && (
-          <>
+      <div className={showRail ? `${styles.body} ${styles.bodySplit}` : styles.body}>
+        <div className={showRail ? styles.stageMain : undefined}>
+          {loading && <div className={styles.empty}>Loading report…</div>}
+          {err && <div className={styles.err}>{err}</div>}
+          {!loading && !err && shownMd && (
             <ReportFlow
               ticker={ticker}
               markdown={shownMd}
               scrub={!(isolated || shownProvider === 'local')}
             />
-          </>
-        )}
-        {!loading && !err && !shownMd && (
-          <div className={styles.empty}>
-            Report loaded but has no text content. Try another engine or re-run Analyze.
-          </div>
+          )}
+          {!loading && !err && !shownMd && (
+            <div className={styles.empty}>
+              Report loaded but has no text content. Try another engine or re-run Analyze.
+            </div>
+          )}
+        </div>
+        {showRail && (
+          <aside className={styles.stageRail} aria-label="Financials">
+            <CompanyDashboard ticker={ticker} snapshot rail />
+          </aside>
         )}
       </div>
       <div className={styles.noPrint}>

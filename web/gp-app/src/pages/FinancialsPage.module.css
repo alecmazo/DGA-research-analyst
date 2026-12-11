@@ -193,6 +193,30 @@
   align-items: stretch;
 }
 
+.rail {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.rail .headGrid,
+.rail .rankGrid {
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+
+.rail .rankSpan2 {
+  grid-row: auto;
+}
+
+.rail .tableWrap,
+.rail .seriesPanel {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
 @media (max-width: 960px) {
   .headGrid {
     grid-template-columns: 1fr;

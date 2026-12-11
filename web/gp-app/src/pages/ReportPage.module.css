@@ -1,5 +1,7 @@
 .page {
-  min-height: 100vh;
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   background: var(--bg-canvas, #f4f7fb);
@@ -441,10 +443,64 @@
 
 .body {
   flex: 1;
+  min-height: 0;
   overflow: auto;
   padding: 18px 16px 40px;
   width: 100%;
   box-sizing: border-box;
+}
+
+.bodySplit {
+  display: flex;
+  overflow: hidden;
+  padding: 0;
+  gap: 0;
+}
+
+.stageMain {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: auto;
+  padding: 18px 16px 40px;
+}
+
+.stageRail {
+  flex: 0 0 clamp(280px, 30vw, 420px);
+  width: clamp(280px, 30vw, 420px);
+  max-width: 42vw;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 12px 12px 28px;
+  border-left: 1px solid var(--border-subtle, #e2e8f0);
+  background: var(--bg-canvas, #f4f7fb);
+}
+
+.pageLocal .stageRail {
+  background: #f7f4f2;
+  border-left-color: #e4ddd9;
+}
+
+@media (max-width: 980px) {
+  .bodySplit {
+    flex-direction: column;
+    overflow: auto;
+  }
+
+  .stageMain {
+    overflow: visible;
+    flex: none;
+  }
+
+  .stageRail {
+    flex: none;
+    width: 100%;
+    max-width: none;
+    height: 80vh;
+    border-left: 0;
+    border-top: 1px solid var(--border-subtle, #e2e8f0);
+  }
 }
 
 .finAddendum {
@@ -738,6 +794,20 @@
     width: 100% !important;
     margin: 0;
     padding: 10px 0 0;
+  }
+
+  .bodySplit {
+    display: block;
+    overflow: visible;
+  }
+
+  .stageMain {
+    overflow: visible;
+    padding: 0;
+  }
+
+  .stageRail {
+    display: none;
   }
 
   .finAddendum {
