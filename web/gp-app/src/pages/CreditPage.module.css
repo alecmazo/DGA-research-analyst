@@ -292,8 +292,64 @@
   background: #c4a15a;
 }
 
+.tabs {
+  display: flex;
+  gap: 6px;
+}
+
+.tab,
+.tabOn {
+  font: inherit;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 6px 12px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.tabOn {
+  background: #0a1628;
+  color: #f4f1ea;
+}
+
+.counts {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.counts div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  background: var(--bg-surface);
+}
+
+.counts span {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.counts strong {
+  font-variant-numeric: tabular-nums;
+  font-size: 16px;
+}
+
+.stressed td {
+  background: rgba(140, 42, 42, 0.08);
+}
+
 @media (max-width: 800px) {
   .bases {
     grid-template-columns: 1fr;
+  }
+
+  .counts {
+    grid-template-columns: 1fr 1fr;
   }
 }

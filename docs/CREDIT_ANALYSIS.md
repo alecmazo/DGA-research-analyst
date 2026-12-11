@@ -10,4 +10,6 @@ Low and unconfirmed facts stay out of the totals. Missing covenants say "not pub
 
 Deep dive is refused until the model packet is attested. The route will not choose Grok or Claude on its own.
 
-Tests: `tests/test_credit_calc.py`, `tests/test_credit_fixture.py`, `tests/test_credit_market.py`, `tests/test_credit_store.py`, `tests/test_credit_universe.py`, `tests/test_credit_filing.py`.
+The Stress tab is `GET /api/credit/stress`. It reads the public ICE Clear Credit single-name settlement file and ranks the USD senior 100-coupon contract against par. A price under 100 is wider than that coupon. A name that is also under 100 on the 500 coupon leads the list. The page does not convert the price into a spread. A failed fetch stays empty.
+
+Tests: `tests/test_credit_calc.py`, `tests/test_credit_fixture.py`, `tests/test_credit_market.py`, `tests/test_credit_store.py`, `tests/test_credit_universe.py`, `tests/test_credit_filing.py`, `tests/test_credit_stress.py`.

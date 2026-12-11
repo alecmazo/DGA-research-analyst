@@ -9,6 +9,7 @@ from decimal import Decimal
 
 from fastapi import APIRouter, HTTPException, Request
 
+from credit.stress import ICE_PAGE, load_board
 from credit.filing import filing_view, load_filing
 from credit.fixture import CIK, build_fixture
 from credit.present import build_view
@@ -124,6 +125,22 @@ def create_router(claims_fn) -> APIRouter:
             body = {}
         who = str(claims.get("email") or claims.get("sub") or "")
         return {"ok": True, **_plain(_view_for(_cik(cik), body, who))}
+
+    @router.get("/stress")
+    def stress(request: Request):
+        """Widest ICE settlement marks. No spread is calculated."""
+        gp(request)
+        try:
+            board, stale = load_board()
+        except ValueError as exc:
+            raise HTTPException(502, str(exc)) from exc
+        return {
+            "ok": True,
+            **_plain(board),
+            "source_url": ICE_PAGE,
+            "stale": bool(stale),
+            "stale_note": stale,
+        }
 
     @router.post("/issuers/{cik}/deep-dive")
     def deep_dive(cik: str, request: Request):
