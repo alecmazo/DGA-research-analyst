@@ -9271,7 +9271,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui866-20261211-ms-target"
+WEB_BUILD_VERSION = "ui867-20261211-ms-card"
 
 
 @app.get("/api/build")
@@ -10700,15 +10700,11 @@ def _local_saved_views(row: dict, fair: dict | None = None) -> list[dict]:
         upside_pct=row.get("local_upside_pct"),
         report_date=row.get("local_report_date"),
     )
-    if fair is None and row.get("ticker"):
-        from api.domains.local_value import fair_for
-        fair = fair_for(str(row.get("ticker") or ""))
-    from api.domains.local_value import apply_local_value
     views: list[dict] = []
     for view in ordered_local_runs(runs):
         md = view.get("report_md") or ""
         prices = _local_row_prices(view.get("price_target"), view.get("upside_pct"), md)
-        views.append(apply_local_value({
+        views.append({
             "model": view.get("model"),
             "generated_at": view.get("generated_at"),
             "report_date": view.get("report_date"),
@@ -10718,7 +10714,7 @@ def _local_saved_views(row: dict, fair: dict | None = None) -> list[dict]:
             "current_price": prices.get("current_price"),
             "pct_change": prices.get("pct_change"),
             "report_md": md,
-        }, fair))
+        })
     return views
 
 
@@ -10750,6 +10746,9 @@ def _local_list_row(row: dict) -> dict:
         "stock_style": row.get("stock_style"),
         "stock_style_note": row.get("stock_style_note"),
         "gamma_url": row.get("local_gamma_url") or None,
+        "ms_price_target": None,
+        "ms_rating": None,
+        "ms_date": None,
     }
 
 
@@ -10779,10 +10778,19 @@ def local_reports_list(request: Request):
                      ORDER BY local_generated_at DESC NULLS LAST
                 """)
                 fetched = [dict(r) for r in cur.fetchall() or []]
-                from api.domains.local_value import warm
-                warm([str(r.get("ticker") or "") for r in fetched])
+                from api.domains.ms_target import targets_for
+                notes = {
+                    str(r.get("ticker") or "").upper(): r.get("report_md_local") or ""
+                    for r in fetched
+                }
+                ms = targets_for(list(notes.keys()), notes)
                 for r in fetched:
-                    rows.append(_local_list_row(r))
+                    item = _local_list_row(r)
+                    hit = ms.get(str(r.get("ticker") or "").upper()) or {}
+                    item["ms_price_target"] = hit.get("price")
+                    item["ms_rating"] = hit.get("rating")
+                    item["ms_date"] = hit.get("date")
+                    rows.append(item)
         except Exception as exc:
             print(f"[local] report list failed: {exc!s:.180}", flush=True)
     if not rows:

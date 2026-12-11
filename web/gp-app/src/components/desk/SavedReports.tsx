@@ -5,7 +5,6 @@ import { api, type Quote, type SavedReport } from '@/lib/api'
 import { publishQuotes, readQuote, subscribeQuoteBook } from '@/lib/quoteBook'
 import { delayAfterWatchlist } from '@/lib/deskBoot'
 import { fmtPct, fmtPx, pctClass, relativeTime } from '@/lib/format'
-import { modelMark } from '@/lib/localOllama'
 import { openReportWindow, openValuationWindow } from '@/lib/openWindows'
 import styles from './deskWidgets.module.css'
 
@@ -209,9 +208,8 @@ export function SavedReports({
             ? Number(rep.current_price)
             : null
       if (local) {
-        const view = (rep.local_views || [])[0]
-        const pt = view?.price_target ?? rep.price_target
-        return liveUpside(pt != null ? Number(pt) : null, price, view?.upside_pct ?? rep.upside_pct)
+        const pt = rep.ms_price_target != null ? Number(rep.ms_price_target) : null
+        return liveUpside(pt, price, null)
       }
       const grokPt =
         rep.grok_price_target != null ? Number(rep.grok_price_target) : null
@@ -348,10 +346,10 @@ export function SavedReports({
                 <button
                   type="button"
                   className={`${styles.thSort} ${styles.thSortRight} ${sortKey === 'upside' ? styles.thSortOn : ''}`}
-                  title={local ? 'Sort by the base-case target versus the live last.' : 'Sort by Grok 12m upside vs live last — largest first'}
+                  title={local ? "Sort by Morgan Stanley's 12-month target versus the live last." : 'Sort by Grok 12m upside vs live last — largest first'}
                   onClick={() => clickSort('upside')}
                 >
-                  TGT / Upside
+                  {local ? 'MS 12m TGT / Upside' : 'TGT / Upside'}
                   {sortKey === 'upside' && (
                     <span className={styles.sortMark}>{sortDir === 'desc' ? '▼' : '▲'}</span>
                   )}
@@ -551,39 +549,28 @@ export function SavedReports({
                       <div className={`tabular ${pctClass(pct)}`}>{fmtPct(pct)}</div>
                     </td>
                     <td className={styles.num}>
-                      {local && (rep.local_views || []).length ? (
-                        <div className={styles.tgtStack}>
-                          {(rep.local_views || []).map((view) => {
-                            const pt = view.price_target != null ? Number(view.price_target) : null
-                            const up = liveUpside(pt, price, view.upside_pct)
-                            return (
-                              <button
-                                key={view.model}
-                                type="button"
-                                className={`${styles.tgtLine} ${styles.tgtBtn}`}
-                                title={
-                                  `${view.model}: ${view.value_basis || 'base case'} vs live last` +
-                                  (view.bull_price != null ? ` · Bull ${fmtTgt(view.bull_price)}` : '') +
-                                  (view.bear_price != null ? ` · Bear ${fmtTgt(view.bear_price)}` : '')
-                                }
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  openRep(rep.ticker, view.model)
-                                }}
-                              >
-                                <div className={styles.tgtPx}>
-                                  <span className={`${styles.tgtMark} ${styles.tgtLocal}`}>
-                                    {modelMark(view.model)}
-                                  </span>{' '}
-                                  {fmtTgt(pt)}
-                                </div>
-                                <div className={`tabular ${styles.tgtUp} ${pctClass(up)}`}>
-                                  {fmtPct(up)}
-                                </div>
-                              </button>
-                            )
-                          })}
-                        </div>
+                      {local ? (
+                        <button
+                          type="button"
+                          className={`${styles.tgtLine} ${styles.tgtBtn}`}
+                          title={
+                            rep.ms_price_target != null
+                              ? `Morgan Stanley 12-month target${rep.ms_rating ? ` · ${rep.ms_rating}` : ''}${rep.ms_date ? ` · ${rep.ms_date}` : ''}`
+                              : 'Morgan Stanley has no published target in the feed'
+                          }
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            openRep(rep.ticker, (rep.local_views || [])[0]?.model)
+                          }}
+                        >
+                          <div className={styles.tgtPx}>
+                            <span className={`${styles.tgtMark} ${styles.tgtMs}`}>MS</span>{' '}
+                            {fmtTgt(rep.ms_price_target)}
+                          </div>
+                          <div className={`tabular ${styles.tgtUp} ${pctClass(liveUpside(rep.ms_price_target, price, null))}`}>
+                            {fmtPct(liveUpside(rep.ms_price_target, price, null))}
+                          </div>
+                        </button>
                       ) : bothEngines ? (
                         <div className={styles.tgtStack}>
                           <div className={styles.tgtLine} title="Grok 12m PT vs live last">

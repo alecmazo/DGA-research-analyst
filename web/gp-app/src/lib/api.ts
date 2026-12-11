@@ -633,6 +633,10 @@ export type SavedReport = {
   pptx_stale?: boolean
   /** Gamma deck for this ticker, when one has been generated. */
   gamma_url?: string | null
+  /** Morgan Stanley's published 12-month target. Local saved-report card. */
+  ms_price_target?: number | null
+  ms_rating?: string | null
+  ms_date?: string | null
   providers?: string[]
   grok_price_target?: number | null
   claude_price_target?: number | null

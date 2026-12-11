@@ -875,6 +875,9 @@
 .tgtLocal {
   background: #0f766e;
 }
+.tgtMs {
+  background: #1e3a8a;
+}
 
 .emptyCell {
   text-align: center;

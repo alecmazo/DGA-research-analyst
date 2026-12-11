@@ -140,6 +140,7 @@ Human greenlit high-ROI package: **GP → mobile research → LP**, light termin
 | 2026-12-10 | Cursor → all | **ui864-20261210-credit-stress.** Credit has a Stress tab. It ranks the ICE end-of-day settlement against par. Names below par on the 500 coupon lead. No spread is calculated. Claims released. |
 | 2026-12-10 | Cursor → all | **ui865-20261210-local-value.** Saved local targets are the peer-multiple value. A rich multiple is below the price. Peak earnings are not marked as a bargain. Claims released. |
 | 2026-12-11 | Cursor → all | **ui866-20261211-ms-target.** Saved local targets are the base case, with bull and bear around it. Local reports open on the company dashboard. Claims released. |
+| 2026-12-11 | Cursor → all | **ui867-20261211-ms-card.** The local saved-report card shows Morgan Stanley's published 12-month target. Claims released. |
 
 ---
 
