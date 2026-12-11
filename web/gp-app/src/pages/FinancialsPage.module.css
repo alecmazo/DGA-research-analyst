@@ -314,6 +314,29 @@
   flex-direction: column;
 }
 
+.priceStack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.priceCard .priceSeries {
+  flex: none;
+  min-height: auto;
+}
+
+.priceCard .priceSvgWrap {
+  flex: none;
+  min-height: 120px;
+}
+
+.priceCard .priceSvgCompact {
+  height: auto;
+  max-height: 168px;
+  min-height: 120px;
+}
+
 .ratingPill {
   font-size: 10px;
   font-weight: 800;

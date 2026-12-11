@@ -143,6 +143,7 @@ Human greenlit high-ROI package: **GP → mobile research → LP**, light termin
 | 2026-12-11 | Cursor → all | **ui867-20261211-ms-card.** The local saved-report card shows Morgan Stanley's published 12-month target. Claims released. |
 | 2026-12-11 | Cursor → all | **ui868-20261211-report-flow.** Local reports show one financials snapshot beside section 5. Banks are valued on book and ROE. Claims released. |
 | 2026-12-11 | Cursor → all | **ui869-20261211-report-rail.** The local report text is plain. The financials dashboard is a scrolling column beside it. Claims released. |
+| 2026-12-11 | Cursor → all | **ui870-20261211-report-windows.** Price charts are separate cards. Frontier reports share the column. Analyze opens each report in its own window. Claims released. |
 
 ---
 

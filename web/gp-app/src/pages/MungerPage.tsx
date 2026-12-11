@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '@/lib/api'
+import { openReportWindow } from '@/lib/openWindows'
 import page from './page.module.css'
 import styles from './MungerPage.module.css'
 
@@ -84,9 +85,16 @@ export function MungerPage() {
             ) : (
               <p className={styles.chips}>
                 {morningCites.map((c) => (
-                  <Link key={c.ticker} to={`/local-report?ticker=${encodeURIComponent(c.ticker)}`}>
+                  <a
+                    key={c.ticker}
+                    href={`/gp/local-report?ticker=${encodeURIComponent(c.ticker)}`}
+                    onClick={(event) => {
+                      event.preventDefault()
+                      openReportWindow(c.ticker, 'local')
+                    }}
+                  >
                     {c.ticker}
-                  </Link>
+                  </a>
                 ))}
               </p>
             )}
@@ -125,9 +133,15 @@ export function MungerPage() {
           <ul className={styles.cites}>
             {cited.map((c) => (
               <li key={c.ticker}>
-                <Link to={`/local-report?ticker=${encodeURIComponent(c.ticker)}`}>
+                <a
+                  href={`/gp/local-report?ticker=${encodeURIComponent(c.ticker)}`}
+                  onClick={(event) => {
+                    event.preventDefault()
+                    openReportWindow(c.ticker, 'local')
+                  }}
+                >
                   {c.ticker}
-                </Link>
+                </a>
                 <p>{c.excerpt}</p>
               </li>
             ))}

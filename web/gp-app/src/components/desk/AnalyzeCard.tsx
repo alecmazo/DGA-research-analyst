@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom'
 import { Button } from '@/components/ui/Button'
 import { api, type JobStatus, type LlmProvider } from '@/lib/api'
 import { pollJob } from '@/lib/jobs'
+import { openReportWindow, preopenReportWindow } from '@/lib/openWindows'
 import { delayAfterWatchlist } from '@/lib/deskBoot'
 import { AnalysisScene } from '@/components/ui/AnalysisScene'
 import { useAnalysisScene } from '@/hooks/useAnalysisScene'
@@ -230,7 +231,13 @@ export function AnalyzeCard({
   }, [engines, costMap, gamma])
 
   const followJob = useCallback(
-    async (jobId: string, tk: string, ordered: LlmProvider[], resumed: boolean) => {
+    async (
+      jobId: string,
+      tk: string,
+      ordered: LlmProvider[],
+      resumed: boolean,
+      reserved?: Record<string, Window | null>,
+    ) => {
       pollAbort.current?.abort()
       const ac = new AbortController()
       pollAbort.current = ac
@@ -276,7 +283,10 @@ export function AnalyzeCard({
           1500,
           ac.signal,
         )
-        if (outcome.status === 'aborted' || ac.signal.aborted) return
+        if (outcome.status === 'aborted' || ac.signal.aborted) {
+          for (const win of Object.values(reserved || {})) win?.close()
+          return
+        }
 
         clearActiveJob()
         setActiveJobId(null)
@@ -289,9 +299,11 @@ export function AnalyzeCard({
         setTimeout(() => setShowProg(false), 4000)
 
         if (outcome.status === 'canceled' || outcome.status === 'cancelled') {
+          for (const win of Object.values(reserved || {})) win?.close()
           setHintTone('mid')
           setHint('Canceled — any finished engines were saved to Saved Reports.')
         } else if (outcome.status === 'failed') {
+          for (const win of Object.values(reserved || {})) win?.close()
           setHintTone('err')
           setHint(
             `Error: ${outcome.error || outcome.detail || 'analysis failed'}${spent}`,
@@ -319,6 +331,16 @@ export function AnalyzeCard({
               warn && failN ? ` · ${String(warn).slice(0, 140)}` : ''
             }`,
           )
+          const opened = names.length
+            ? names.filter((k) => provs[k] === 'done')
+            : outcome.status === 'done'
+              ? ordered
+              : []
+          const openedSet = new Set(opened)
+          for (const engine of ordered) {
+            if (!openedSet.has(engine)) reserved?.[engine]?.close()
+          }
+          for (const engine of opened) openReportWindow(tk, engine)
         }
       } catch (e) {
         if (ac.signal.aborted) return
@@ -364,6 +386,8 @@ export function AnalyzeCard({
     )
     setRunning(true)
     setShowProg(true)
+    const reserved: Record<string, Window | null> = {}
+    for (const engine of ordered) reserved[engine] = preopenReportWindow(tk, engine)
 
     try {
       setSceneEngine(ordered[0] || 'grok')
@@ -379,8 +403,9 @@ export function AnalyzeCard({
       const jobId = job.job_id
       if (!jobId) throw new Error('No job_id from analyze')
       onStart?.()
-      await followJob(jobId, tk, ordered, false)
+      await followJob(jobId, tk, ordered, false, reserved)
     } catch (e) {
+      for (const win of Object.values(reserved)) win?.close()
       following.current = false
       clearActiveJob()
       setShowProg(false)

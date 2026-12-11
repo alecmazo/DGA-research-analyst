@@ -642,11 +642,11 @@ export function CompanyDashboard({
               )}
             </div>
 
-            <div className={`${styles.card} ${styles.priceCard}`}>
-              {(dash.ticker || ticker) && (
+            {(dash.ticker || ticker) && (
+              <div className={styles.priceStack}>
                 <PriceChart ticker={dash.ticker || ticker} compact />
-              )}
-            </div>
+              </div>
+            )}
           </div>
 
           {/* TTM */}

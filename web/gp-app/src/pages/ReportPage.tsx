@@ -306,7 +306,7 @@ export function ReportPage() {
     return stampCoverPrice(md, quotePx, quote?.as_of)
   }, [md, viewId, quotePx, quote?.as_of])
   const shownProvider = isolated ? 'local' : (data?.provider || provider).toLowerCase()
-  const showRail = (isolated || shownProvider === 'local') && !!ticker
+  const showRail = !!ticker
   const localModel = (data?.model || 'gpt-oss-20b-finance').trim()
   const localLabel = `local · ${localModel}`
   const printName = isolated || shownProvider === 'local' ? localLabel : printEngineName(shownProvider)

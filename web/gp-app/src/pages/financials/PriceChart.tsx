@@ -354,23 +354,39 @@ export function PriceChart({
     ? { on: styles.priceRangeOn, off: styles.priceRange }
     : { on: styles.segOn, off: styles.segBtn }
   const choices = compact ? COMPARE_RANGES : PRICE_RANGES
+  const ranges = (
+    <div className={compact ? `${styles.priceRanges} ${styles.priceRangesCompact}` : styles.priceRanges}>
+      {choices.map((r) => (
+        <button
+          key={r}
+          type="button"
+          className={range === r ? rangeBtn.on : rangeBtn.off}
+          onClick={() => setRange(r)}
+        >
+          {r}
+        </button>
+      ))}
+    </div>
+  )
+
+  if (compact) {
+    return (
+      <>
+        <div className={`${styles.card} ${styles.priceCard}`}>
+          <PriceSeries ticker={ticker} range="YTD" compact mark="YTD" />
+        </div>
+        <div className={`${styles.card} ${styles.priceCard}`}>
+          {ranges}
+          <PriceSeries ticker={ticker} range={range} compact mark={range} />
+        </div>
+      </>
+    )
+  }
 
   return (
-    <div className={compact ? `${styles.pricePanel} ${styles.pricePanelCompact}` : styles.pricePanel}>
-      {compact && <PriceSeries ticker={ticker} range="YTD" compact mark="YTD" />}
-      <div className={compact ? `${styles.priceRanges} ${styles.priceRangesCompact}` : styles.priceRanges}>
-        {choices.map((r) => (
-          <button
-            key={r}
-            type="button"
-            className={range === r ? rangeBtn.on : rangeBtn.off}
-            onClick={() => setRange(r)}
-          >
-            {r}
-          </button>
-        ))}
-      </div>
-      <PriceSeries ticker={ticker} range={range} compact={compact} mark={compact ? range : ''} />
+    <div className={styles.pricePanel}>
+      {ranges}
+      <PriceSeries ticker={ticker} range={range} />
     </div>
   )
 }

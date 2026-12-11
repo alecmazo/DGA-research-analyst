@@ -20,7 +20,14 @@ def test_report_export_is_a_pulldown():
     assert ">Close<" not in src
     assert 'className={styles.gamma}' not in src
     assert '<CompanyDashboard ticker={ticker} snapshot rail />' in src
+    assert 'const showRail = !!ticker' in src
     assert 'stageRail' in src
+    analyze = (ROOT / "web/gp-app/src/components/desk/AnalyzeCard.tsx").read_text(encoding="utf-8")
+    assert "preopenReportWindow" in analyze
+    assert "openReportWindow" in analyze
+    charts = (ROOT / "web/gp-app/src/pages/financials/PriceChart.tsx").read_text(encoding="utf-8")
+    assert 'range="YTD"' in charts
+    assert "priceCard" in charts
     flow = (ROOT / "web/gp-app/src/pages/ReportFlow.tsx").read_text(encoding="utf-8")
     assert "FundCharts" not in flow
     dash = (ROOT / "web/gp-app/src/pages/financials/CompanyDashboard.tsx").read_text(encoding="utf-8")
