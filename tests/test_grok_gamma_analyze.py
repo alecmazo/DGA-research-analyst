@@ -74,7 +74,13 @@ def test_grok_47_bill_uses_list_price():
 
 def test_cutoff_report_is_not_complete():
     import DGA_analyst as analyst
-    body = "# SECTION 7 — VALUATION\n" + ("comps table line\n" * 80)
+    body = (
+        "# SECTION 3 — WHERE WE DIFFER FROM CONSENSUS\n\n"
+        "# SECTION 4 — BUSINESS OVERVIEW\n\n"
+        "# SECTION 5 — FINANCIAL DEEP DIVE\n\n"
+        "# SECTION 6 — GROWTH ANALYSIS\n\n"
+        "# SECTION 7 — VALUATION\n" + ("comps table line\n" * 80)
+    )
     assert analyst.report_tail_gap(body, "grok") == "missing the Munger section"
     partial = (
         body
@@ -96,6 +102,33 @@ def test_cutoff_report_is_not_complete():
     assert analyst.report_tail_gap(done, "grok") is None
     assert analyst.report_tail_gap(body, "claude") == "missing the Munger section"
     assert analyst.report_tail_gap(done, "claude") is None
+    jumped = (
+        "# SECTION 1 — INVESTMENT SUMMARY\n\nThesis.\n\n"
+        "# SECTION 2 — RECENT DEVELOPMENTS\n\n"
+        + ("Headline.\n" * 40)
+        + "\n# SECTION 8 — RISK-REWARD FRAMEWORK\nBase case.\n"
+        + done.split("# SECTION 8", 1)[1]
+    )
+    assert analyst.report_tail_gap(jumped, "claude") == "missing sections 3–7"
+    plan = analyst.continuation_plan(jumped, "claude")
+    assert plan["mode"] == "splice"
+    assert plan["sections"] == ["3", "4", "5", "6", "7"]
+    filled = analyst.splice_before_section(
+        jumped,
+        "# SECTION 3 — WHERE WE DIFFER FROM CONSENSUS\nDebate.\n"
+        "# SECTION 4 — BUSINESS OVERVIEW\nOverview.\n"
+        "# SECTION 5 — FINANCIAL DEEP DIVE\nTables.\n"
+        "# SECTION 6 — GROWTH ANALYSIS\nGrowth.\n"
+        "# SECTION 7 — VALUATION\nDCF.\n"
+        "# SECTION 8 — should not be duplicated\n",
+    )
+    assert filled.index("SECTION 5") < filled.index("SECTION 8 — RISK-REWARD")
+    assert filled.count("SECTION 8 — RISK-REWARD") == 1
+    early = "# SECTION 2 — RECENT DEVELOPMENTS\n" + ("Headline.\n" * 90)
+    early_plan = analyst.continuation_plan(early, "claude")
+    assert early_plan["mode"] == "append"
+    assert early_plan["sections"][0] == "3"
+    assert "8" not in early_plan["sections"]
 
 
 def test_engine_prompts_match_the_model():

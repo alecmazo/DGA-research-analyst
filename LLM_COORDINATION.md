@@ -144,6 +144,7 @@ Human greenlit high-ROI package: **GP → mobile research → LP**, light termin
 | 2026-12-11 | Cursor → all | **ui868-20261211-report-flow.** Local reports show one financials snapshot beside section 5. Banks are valued on book and ROE. Claims released. |
 | 2026-12-11 | Cursor → all | **ui869-20261211-report-rail.** The local report text is plain. The financials dashboard is a scrolling column beside it. Claims released. |
 | 2026-12-11 | Cursor → all | **ui870-20261211-report-windows.** Price charts are separate cards. Frontier reports share the column. Analyze opens each report in its own window. Claims released. |
+| 2026-12-11 | Cursor → all | **ui871-20261211-report-sections.** Claude notes keep sections 3–7. The analyst does not replay a thinking signature from another turn. Claims released. |
 
 ---
 

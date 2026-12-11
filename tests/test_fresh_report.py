@@ -101,7 +101,8 @@ def test_opus_5_5_is_the_default_engine():
     assert "https://platform.deepseek.com/usage" in analyst
     server = (ROOT / "api/server.py").read_text()
     assert "resolve_agentic_model" in server
-    assert '"thinking": {"type": "adaptive"}' in server
+    assert '"type": "adaptive"' in server
+    assert '"prefix_mismatch_behavior": "drop_block"' in server
     dec = server.index('@app.get("/api/reports")')
     window = server[dec:dec + 80]
     assert "def list_reports" in window

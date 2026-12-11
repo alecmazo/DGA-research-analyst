@@ -9271,7 +9271,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui870-20261211-report-windows"
+WEB_BUILD_VERSION = "ui871-20261211-report-sections"
 
 
 @app.get("/api/build")
@@ -31158,6 +31158,52 @@ _AGENTIC_MAX_STEPS = 12          # hard cap on tool-call rounds (cost guard)
 _STRATEGIST_MAX_STEPS = 24
 
 
+def _agentic_assistant_replay(content) -> list[dict]:
+    """Assistant blocks that are safe to send on the next tool turn.
+
+    A thinking block's signature is bound to the system, tools, and earlier
+    messages from the turn that wrote it. The final write drops tools, so
+    replaying the block is the 400 on a Tesla-style question. Tool calls and
+    text stay. Omitting every thinking block is a valid prefix.
+    """
+    blocks: list[dict] = []
+    seq = content if isinstance(content, list) else ([] if content is None else [content])
+    for block in seq:
+        raw = block
+        if hasattr(block, "model_dump"):
+            try:
+                raw = block.model_dump(exclude_none=True)
+            except Exception:
+                raw = None
+        if isinstance(raw, dict):
+            btype = raw.get("type")
+            if btype in ("thinking", "redacted_thinking"):
+                continue
+            if btype == "text" and str(raw.get("text") or "").strip():
+                blocks.append({"type": "text", "text": raw.get("text")})
+            elif btype == "tool_use" and raw.get("id") and raw.get("name"):
+                blocks.append({
+                    "type": "tool_use",
+                    "id": raw.get("id"),
+                    "name": raw.get("name"),
+                    "input": raw.get("input") or {},
+                })
+            continue
+        btype = getattr(block, "type", None)
+        if btype in ("thinking", "redacted_thinking"):
+            continue
+        if btype == "text" and str(getattr(block, "text", "") or "").strip():
+            blocks.append({"type": "text", "text": getattr(block, "text")})
+        elif btype == "tool_use" and getattr(block, "id", None) and getattr(block, "name", None):
+            blocks.append({
+                "type": "tool_use",
+                "id": getattr(block, "id"),
+                "name": getattr(block, "name"),
+                "input": getattr(block, "input", None) or {},
+            })
+    return blocks
+
+
 def _agentic_limits(mode: str, provider: str) -> tuple[int, float]:
     """(max tool rounds, wall-clock seconds) for one agentic job.
 
@@ -31188,8 +31234,20 @@ def _agentic_thinking_kwargs(model: str) -> dict:
     """
     m = (model or "").lower()
     if "opus-5-5" in m:
-        return {"thinking": {"type": "adaptive"},
-                "output_config": {"effort": "medium"}}
+        # Opus 5.5 binds each thinking block to the prefix that produced it.
+        # Replaying one after tools or the system text change is a 400:
+        # "bound to a different conversation". drop_block lets that request
+        # finish. The beta header has to ride on the same call.
+        return {
+            "thinking": {
+                "type": "adaptive",
+                "block_binding": {"prefix_mismatch_behavior": "drop_block"},
+            },
+            "output_config": {"effort": "medium"},
+            "extra_headers": {
+                "anthropic-beta": "thinking-binding-controls-2026-08-01",
+            },
+        }
     if any(tag in m for tag in (
         "opus-5", "opus-4-6", "opus-4-7", "opus-4-8",
         "sonnet-5", "sonnet-4-6",
@@ -32667,7 +32725,10 @@ def _run_agentic_analysis(job_id: str, question: str,
                     _finish(final, step + 1, client, forced=bool(last_round and tool_log))
                     return
 
-                messages.append({"role": "assistant", "content": resp.content})
+                replay = _agentic_assistant_replay(resp.content)
+                if not replay:
+                    replay = [{"type": "text", "text": "(tool turn)"}]
+                messages.append({"role": "assistant", "content": replay})
                 results = []
                 for b in resp.content:
                     if getattr(b, "type", None) == "tool_use":

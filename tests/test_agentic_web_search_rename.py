@@ -19,6 +19,30 @@ def test_agentic_tools_do_not_collide_with_native_web_search():
     assert "search_web" in names
 
 
+def test_agentic_replay_drops_thinking_signatures():
+    src = (ROOT / "api" / "server.py").read_text(encoding="utf-8")
+    body = src.split("def _agentic_assistant_replay", 1)[1].split(
+        "\ndef _agentic_limits", 1)[0]
+    ns: dict = {}
+    exec("def _agentic_assistant_replay" + body, ns)  # noqa: S102
+    fn = ns["_agentic_assistant_replay"]
+
+    class Block:
+        def __init__(self, **kw):
+            self.__dict__.update(kw)
+            self.type = kw["type"]
+
+    out = fn([
+        Block(type="thinking", thinking="robotaxi share", signature="sig-from-other-turn"),
+        Block(type="text", text="Checking the quote."),
+        Block(type="tool_use", id="tu_1", name="get_quote", input={"tickers": "TSLA"}),
+    ])
+    assert [b["type"] for b in out] == ["text", "tool_use"]
+    assert all("signature" not in b for b in out)
+    assert "drop_block" in src
+    assert "_agentic_assistant_replay(resp.content)" in src
+
+
 def test_llm_api_error_text_reads_xai_string_body():
     src = (ROOT / "api" / "server.py").read_text(encoding="utf-8")
     body = src.split("def _llm_api_error_text", 1)[1].split(
@@ -34,4 +58,4 @@ def test_llm_api_error_text_reads_xai_string_body():
             self.body = "Duplicate tool names: web_search"
 
     assert "Duplicate tool names" in fn(Fake())
-    assert 'WEB_BUILD_VERSION = "ui870-20261211-report-windows"' in src
+    assert 'WEB_BUILD_VERSION = "ui871-20261211-report-sections"' in src

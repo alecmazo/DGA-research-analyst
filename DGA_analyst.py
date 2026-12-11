@@ -8200,6 +8200,92 @@ def _munger_missing(text: str) -> list[str]:
     return missing
 
 
+# Body of the sell-side note. A continuation that says "then write SECTION 8"
+# made Claude's UBER note (2026-12-11) jump from section 2 to the verdict.
+_BODY_SECTIONS = (
+    ("3", "SECTION 3 — WHERE WE DIFFER FROM CONSENSUS"),
+    ("4", "SECTION 4 — BUSINESS OVERVIEW"),
+    ("5", "SECTION 5 — FINANCIAL DEEP DIVE"),
+    ("6", "SECTION 6 — GROWTH ANALYSIS"),
+    ("7", "SECTION 7 — VALUATION"),
+    ("7.5", "SECTION 7.5 — INSTITUTIONAL ANALYST CONSENSUS"),
+    ("8", "SECTION 8 — RISK-REWARD FRAMEWORK"),
+    ("8.5", "SECTION 8.5 — CHARLIE MUNGER LATTICEWORK"),
+    ("9", "SECTION 9 — RISK ANALYSIS"),
+    ("10", "SECTION 10 — CATALYST CALENDAR"),
+)
+_SECTION_ID_RE = re.compile(
+    r"(?m)^[ \t]*#{0,3}[ \t]*SECTION[ \t]+(\d+(?:\.\d+)?)(?![\d.])",
+    re.I,
+)
+
+
+def section_ids(text: str | None) -> set[str]:
+    """Section numbers that have a heading. 7.5 is not 7. 8.5.1 is not a section."""
+    return {m.group(1) for m in _SECTION_ID_RE.finditer(text or "")}
+
+
+def missing_body_sections(text: str | None) -> list[str]:
+    """Sections 3–7 absent from a note that already reached the verdict.
+
+    A cutoff that is still inside valuation has no section 8 yet, so this
+    stays empty and the tail check still asks for the Munger close.
+    """
+    ids = section_ids(text)
+    if not ({"8", "8.5", "9", "10"} & ids):
+        return []
+    return [n for n, _title in _BODY_SECTIONS if n in ("3", "4", "5", "6", "7") and n not in ids]
+
+
+def continuation_plan(text: str | None, provider: str = "grok") -> dict | None:
+    """What a short follow-up call should write. None when the note is complete.
+
+    mode splice: the verdict is already in the note, so the missing middle
+    is inserted before section 8. mode append: the note stopped early.
+    """
+    gap = report_tail_gap(text, provider)
+    if not gap:
+        return None
+    hole = missing_body_sections(text)
+    if hole:
+        titles = [title for n, title in _BODY_SECTIONS if n in hole]
+        return {"mode": "splice", "before": "8", "sections": hole, "titles": titles, "gap": gap}
+    ids = section_ids(text)
+    if "8" not in ids and "8.5" not in ids and any(n not in ids for n in ("3", "4", "5", "6", "7")):
+        titles = [title for n, title in _BODY_SECTIONS if n in ("3", "4", "5", "6", "7", "7.5") and n not in ids]
+        return {
+            "mode": "append",
+            "sections": [n for n, _t in _BODY_SECTIONS if n in ("3", "4", "5", "6", "7", "7.5") and n not in ids],
+            "titles": titles,
+            "gap": gap,
+            "with_packet": True,
+        }
+    return {"mode": "append", "tail": True, "gap": gap, "titles": [], "sections": []}
+
+
+def splice_before_section(text: str, insert: str, number: str = "8") -> str:
+    """Put insert immediately before the first `# SECTION {number}` heading."""
+    ins = (insert or "").strip()
+    if not ins:
+        return text or ""
+    later = re.search(
+        rf"(?m)^[ \t]*#{{1,3}}[ \t]*SECTION[ \t]+{re.escape(number)}(?![\d.])",
+        ins,
+        re.I,
+    )
+    if later:
+        ins = ins[:later.start()].strip()
+    body = text or ""
+    spot = re.search(
+        rf"(?m)^[ \t]*#{{1,3}}[ \t]*SECTION[ \t]+{re.escape(number)}(?![\d.])",
+        body,
+        re.I,
+    )
+    if not spot:
+        return body.rstrip() + "\n\n" + ins + "\n"
+    return body[:spot.start()].rstrip() + "\n\n" + ins + "\n\n" + body[spot.start():]
+
+
 def report_tail_gap(text: str | None, provider: str = "grok") -> str | None:
     """Why a long report is still unfinished. None when the required tail is there.
 
@@ -8210,6 +8296,11 @@ def report_tail_gap(text: str | None, provider: str = "grok") -> str | None:
     t = str(text or "")
     if len(t.strip()) < 800:
         return None
+    hole = missing_body_sections(t)
+    if hole:
+        if hole == ["3", "4", "5", "6", "7"]:
+            return "missing sections 3–7"
+        return "missing section " + ", ".join(hole)
     up = t.upper()
     if (provider or "grok").lower() in ("grok", "claude"):
         missing = _munger_missing(t)
@@ -11680,62 +11771,92 @@ def _analyze_ticker_impl(ticker: str, *, system_prompt: str, generate_gamma: boo
             result["error"] = f"{_prov.title()}: {exc}"
             return result
 
-    gap = report_tail_gap(report_text, _prov)
-    if gap:
-        print(f"   ⚠️  {ticker}: {gap} — continuing from the cutoff", flush=True)
+    def _continue_report(plan: dict) -> str | None:
+        tail = (report_text or "")[-7000:]
+        titles = plan.get("titles") or []
+        if plan.get("tail") and titles == []:
+            missing = _munger_missing(report_text or "") if _prov in ("grok", "claude") else []
+            if missing and any(s in (report_text or "") for s in ("8.5.1", "8.5.2", "8.5.3")):
+                ask = (
+                    "The report was cut off inside SECTION 8.5. Continue from the "
+                    "cutoff. Do not repeat subsections already written. Write "
+                    + ", ".join(f"### {s}" for s in missing)
+                    + " as real paragraphs. ### 8.5.7 must say buy, pass, or "
+                    "too-hard, with one reason. Do not invent figures that are "
+                    "not in the cutoff.\n\n"
+                    f"CUTOFF:\n{tail}"
+                )
+            else:
+                rest = [
+                    title for n, title in _BODY_SECTIONS
+                    if n not in section_ids(report_text)
+                ]
+                ask = (
+                    "The report was cut off by the length limit. Continue from the "
+                    "cutoff. Do not repeat earlier sections. Finish the unfinished "
+                    "section, then write the remaining sections in this order. "
+                    "Do not skip one. Each title is an ATX heading on its own line.\n"
+                    + "\n".join(f"# {title}" for title in rest)
+                    + "\n\n"
+                    f"CUTOFF:\n{tail}"
+                )
+        else:
+            packet = user_msg if plan.get("with_packet") or plan.get("mode") == "splice" else ""
+            ask = (
+                "These sections are missing. Their labels were skipped. "
+                "Write ONLY the sections listed below, in this order. "
+                "Each one starts with its ATX heading on its own line, then the "
+                "full section from the desk prompt, including every required table. "
+                "Do not rewrite the cover, section 1, section 2, or the verdict. "
+                "Do not jump ahead to a later section.\n"
+                + "\n".join(f"# {title}" for title in titles)
+                + "\n\nUse VERIFIED FINANCIAL DATA and the peer and ratings blocks "
+                "in the packet. A figure the packet already gives is copied, not estimated.\n\n"
+                f"PACKET:\n{packet}\n"
+            )
+        more = call_llm_with_heartbeat(
+            _prov, system_prompt,
+            ask,
+            live_search=False,
+            on_delta=on_delta,
+            usage_capture=_bill,
+            should_cancel=should_cancel,
+            on_progress=on_progress,
+            progress_step="grok",
+            progress_base=0.72,
+            progress_cap=0.84,
+            local_model=local_model if _prov == "local" else None,
+        )
+        if not more or looks_like_unfinished_report(more):
+            return None
+        if plan.get("mode") == "splice":
+            return splice_before_section(report_text or "", more, plan.get("before") or "8")
+        return (report_text or "").rstrip() + "\n\n" + more.strip() + "\n"
+
+    for _pass in (1, 2):
+        plan = continuation_plan(report_text, _prov)
+        if not plan:
+            break
+        print(f"   ⚠️  {ticker}: {plan.get('gap')} — continuation {_pass}", flush=True)
         _ck()
         _emit_progress(on_progress, "grok", 0.72,
-                       f"{_prov.title()} — finishing the verdict"
-                       + (" and Munger" if _prov in ("grok", "claude") else ""))
-        tail = (report_text or "")[-7000:]
-        missing = _munger_missing(report_text or "") if _prov in ("grok", "claude") else []
-        if missing and any(s in (report_text or "") for s in ("8.5.1", "8.5.2", "8.5.3")):
-            ask = (
-                "The report was cut off inside SECTION 8.5. Continue from the "
-                "cutoff. Do not repeat subsections already written. Write "
-                + ", ".join(f"### {s}" for s in missing)
-                + " as real paragraphs. ### 8.5.7 must say buy, pass, or "
-                "too-hard, with one reason. Do not invent figures that are "
-                "not in the cutoff.\n\n"
-                f"CUTOFF:\n{tail}"
-            )
-        else:
-            extra = (
-                " and SECTION 8.5 — Charlie Munger Latticework through ### 8.5.7"
-                if _prov in ("grok", "claude") else ""
-            )
-            ask = (
-                "The report was cut off by the length limit. Continue from the "
-                "cutoff. Do not repeat earlier sections. Finish the unfinished "
-                "section, then write SECTION 8 — The Verdict"
-                f"{extra}, then any remaining sections and a sources list.\n\n"
-                f"CUTOFF:\n{tail}"
-            )
+                       f"{_prov.title()} — writing "
+                       + ("sections " + ", ".join(plan.get("sections") or [])
+                          if plan.get("sections") else "the rest of the note"))
         try:
-            more = call_llm_with_heartbeat(
-                _prov, system_prompt,
-                ask,
-                live_search=False,
-                on_delta=on_delta,
-                usage_capture=_bill,
-                should_cancel=should_cancel,
-                on_progress=on_progress,
-                progress_step="grok",
-                progress_base=0.72,
-                progress_cap=0.84,
-                local_model=local_model if _prov == "local" else None,
-            )
-            if more and not looks_like_unfinished_report(more):
-                report_text = (report_text or "").rstrip() + "\n\n" + more.strip() + "\n"
-                print(f"   ✅ {ticker}: continuation added ({len(more):,} chars)", flush=True)
+            merged = _continue_report(plan)
+            if merged:
+                report_text = merged
+                print(f"   ✅ {ticker}: continuation {_pass} merged", flush=True)
         except ClaudeCancelled:
             raise
         except Exception as exc:
             print(f"   ⚠️  {ticker}: continuation failed: {exc!s:.160}", flush=True)
-        still = report_tail_gap(report_text, _prov)
-        if still:
-            result["incomplete"] = still
-            print(f"   ⚠️  {ticker}: still incomplete after continuation ({still})", flush=True)
+            break
+    still = report_tail_gap(report_text, _prov)
+    if still:
+        result["incomplete"] = still
+        print(f"   ⚠️  {ticker}: still incomplete after continuation ({still})", flush=True)
 
     # Safety net: Grok + live search sometimes invents qualitative table cells
     # ("Elevated", "Turning positive") when year labels conflict. Detect and
