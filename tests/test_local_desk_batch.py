@@ -9,6 +9,7 @@ def test_desk_batch_is_one_company_then_the_next():
     page = (ROOT / "web/gp-app/src/pages/LocalPage.tsx").read_text(encoding="utf-8")
     assert "Run desk reports" in page
     assert "Resume desk reports" in page
+    assert "Continue unfinished" in page
     assert "Run local analysis" in page
     assert 'aria-label="Research runs"' in page
     assert "Stop after this company" in page

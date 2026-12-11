@@ -68,8 +68,8 @@ Write these sections, in order, then stop:
 Table: company, ticker, date, price, previous close, market cap, rating
 (Strong Buy, Buy, Hold, or Sell), 12-month price target, upside versus
 the price in the user message, and one-sentence thesis.
-The 12-month target is FAIR_VALUE from the user message. Copy it.
-Upside is negative when FAIR_VALUE is below the price. Hold is ordinary.
+The 12-month target is FAIR_VALUE from the user message, the base case.
+Copy it. Upside is negative when FAIR_VALUE is below the price. Hold is ordinary.
 Buy only if FAIR_VALUE is at least 15% above the price. Do not raise FAIR_VALUE.
 
 # Section 1 — Investment summary
@@ -100,15 +100,20 @@ recompute it.
 Only the trajectory that is visible in the printed rows.
 
 # Section 7 — Valuation
-The valuation is FAIR_VALUE. State the basis line from the user message.
-Do not replace it with a DCF. Then copy the comparable-company table
-from the user message. Do not add peers. Do not relabel those figures
-as forward estimates.
+This section is the model in the VALUATION block. If the method is a DCF,
+show revenue growth, the FCF margin, WACC, terminal growth, the five
+explicit years, and the base, bull, and bear values. If the method is
+earnings, show year-ahead earnings, the multiple, and the three values.
+The cover target is the base case, FAIR_VALUE. Do not invent a second
+model and do not replace FAIR_VALUE with a higher number. Then copy the
+comparable-company table from the user message. Do not add peers.
 
 # Section 8 — Bull, base, bear
-Three cases with a probability and a price. The bear price is below
-the current price. The three prices may not all sit above the current
-price. Their probability-weighted value equals FAIR_VALUE.
+Three cases. Bull is BULL, base is FAIR_VALUE, bear is BEAR, from the
+user message. Probabilities are 25% bull, 50% base, and 25% bear.
+The cover target stays the base case. Do not average the three prices
+into a new target. The bear price is below the current price when BEAR
+is below it. The three prices may not all sit above the current price.
 
 # Section 9 — Risks
 The material risks supported by the filings and the headlines in the

@@ -32,6 +32,32 @@ def _now_pacific() -> datetime:
     """Return current datetime in US/Pacific (PDT, UTC-7)."""
     return datetime.now(_PACIFIC)
 
+
+def _finance_brief_is_today(payload: dict) -> bool:
+    """True when the filed note's date is today in America/Los_Angeles."""
+    try:
+        from zoneinfo import ZoneInfo
+        today = datetime.now(ZoneInfo("America/Los_Angeles")).date()
+    except Exception:
+        today = _now_pacific().date()
+    raw = str(payload.get("date_str") or "").strip()
+    if len(raw) >= 10 and raw[4] == "-" and raw[7] == "-":
+        try:
+            return datetime.strptime(raw[:10], "%Y-%m-%d").date() == today
+        except ValueError:
+            pass
+    stamp = str(payload.get("generated_at") or "").strip()
+    if stamp:
+        try:
+            from zoneinfo import ZoneInfo
+            parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            return parsed.astimezone(ZoneInfo("America/Los_Angeles")).date() == today
+        except Exception:
+            return False
+    return False
+
 def _pacific_time_str() -> str:
     """HH:MM PT — for user-facing 'as of' display."""
     return _now_pacific().strftime("%H:%M PT")
@@ -9245,7 +9271,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui865-20261210-local-value"
+WEB_BUILD_VERSION = "ui866-20261211-ms-target"
 
 
 @app.get("/api/build")
@@ -21110,7 +21136,9 @@ async def post_finance_manager_briefing(request: Request):
 
     Auth: `Authorization: Bearer <FINANCE_MANAGER_BOT_TOKEN>` (constant-time
     compare). 403 when the env var is unset or the token is wrong.
-    Body: {"markdown": "<plain text, <= 6000 chars>", "date_str": "YYYY-MM-DD"}.
+    Body: {"markdown": "<plain text, <= 24000 chars>", "date_str": "YYYY-MM-DD"}.
+    `text`, `briefing`, `note`, `body`, and `content` are accepted as the note.
+    A longer note is stored truncated so the filing still reaches the desk.
     Stored at kv_store key `finance_manager.daily_briefing`, which
     GET /api/daily-brief/latest serves with source "Finance Manager Bot".
     """
@@ -21126,16 +21154,21 @@ async def post_finance_manager_briefing(request: Request):
         raise HTTPException(status_code=400, detail="JSON body required")
     if not isinstance(body, dict):
         raise HTTPException(status_code=400, detail="JSON object required")
-    markdown = body.get("markdown")
-    if not isinstance(markdown, str) or not markdown.strip():
+    markdown = ""
+    for key in ("markdown", "text", "briefing", "note", "body", "content"):
+        raw = body.get(key)
+        if isinstance(raw, str) and raw.strip():
+            markdown = raw.strip()
+            break
+    if not markdown:
         raise HTTPException(status_code=400, detail="markdown is required")
-    markdown = markdown.strip()
-    if len(markdown) > 6000:
-        raise HTTPException(status_code=400, detail="markdown exceeds 6000 characters")
-    date_str = str(body.get("date_str") or "").strip()[:32]
+    truncated = len(markdown) > 24000
+    markdown = markdown[:24000]
+    date_str = str(body.get("date_str") or body.get("date") or body.get("as_of") or "").strip()[:32]
     payload = {
         "markdown": markdown,
         "date_str": date_str,
+        "truncated": truncated,
         "generated_at": datetime.now(timezone.utc).isoformat(),
     }
     if not _kv_put("finance_manager.daily_briefing", payload):
@@ -21158,6 +21191,7 @@ def get_latest_daily_brief(request: Request = None):
         out["exists"] = True
         out["source"] = "Finance Manager Bot"
         out["markdown"] = out.get("markdown") or out.get("text")
+        out["filed_today"] = _finance_brief_is_today(out)
         return out
     payload = _kv_get("daily_brief.latest")
     if payload is not None:

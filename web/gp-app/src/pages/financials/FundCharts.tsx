@@ -410,15 +410,27 @@ function ChartCard({ cfg }: { cfg: ChartCfg }) {
   )
 }
 
+export type FundChartId =
+  | 'results'
+  | 'margins'
+  | 'liquidity'
+  | 'cashflow'
+  | 'returns'
+  | 'shares'
+  | 'balance'
+
 /** Fundamentals grid. Seven charts, plus an optional eighth card. */
 export function FundCharts({
   series,
   nextEarningsDate,
   trailing,
+  which,
 }: {
   series: DashSeriesPoint[]
   nextEarningsDate?: string | null
   trailing?: ReactNode
+  /** When set, only these cards. The financials page leaves this empty. */
+  which?: FundChartId[]
 }) {
   if (!series.length) {
     if (!trailing) return null
@@ -464,8 +476,9 @@ export function FundCharts({
   const mgmtFor = (metric: 'revenue' | 'operating_income') =>
     mgmtMarks.map((m) => (m.metric === metric ? m : { y: null, label: null, metric: null }))
 
-  const charts: ChartCfg[] = [
+  const charts: Array<ChartCfg & { id: FundChartId }> = [
     {
+      id: 'results',
       title: revTitle,
       labels: hasFwd ? labelsAll : labels,
       series: [
@@ -494,6 +507,7 @@ export function FundCharts({
       ],
     },
     {
+      id: 'margins',
       labels,
       fmtL: pctF,
       series: [
@@ -515,6 +529,7 @@ export function FundCharts({
       ],
     },
     {
+      id: 'liquidity',
       labels,
       series: [
         { name: 'Cash + STI', color: COLORS.green, values: col(histSeries, 'cash') },
@@ -523,6 +538,7 @@ export function FundCharts({
       ],
     },
     {
+      id: 'cashflow',
       labels,
       series: [
         {
@@ -548,6 +564,7 @@ export function FundCharts({
       ],
     },
     {
+      id: 'returns',
       labels,
       fmtL: pctF,
       series: [
@@ -574,6 +591,7 @@ export function FundCharts({
       ],
     },
     {
+      id: 'shares',
       labels,
       fmtL: (v) => gfCount(v),
       fmtR: pctF,
@@ -594,6 +612,7 @@ export function FundCharts({
       ],
     },
     {
+      id: 'balance',
       title: 'Balance sheet',
       labels,
       series: [
@@ -616,10 +635,12 @@ export function FundCharts({
     },
   ]
 
+  const shown = which?.length ? charts.filter((chart) => which.includes(chart.id)) : charts
+  if (!shown.length && !trailing) return null
   return (
     <div className={styles.chartGrid}>
-      {charts.map((c, i) => (
-        <ChartCard key={i} cfg={c} />
+      {shown.map((c) => (
+        <ChartCard key={c.id} cfg={c} />
       ))}
       {trailing}
     </div>

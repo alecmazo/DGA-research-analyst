@@ -27,8 +27,10 @@ import {
   deskTickers,
   pendingQueue,
   readDeskMemory,
+  readListRun,
   readResumeHours,
   rememberDeskSave,
+  rememberListRun,
   RESUME_HOUR_CHOICES,
   resumeWindowLabel,
   resumeWindowMs,
@@ -512,6 +514,75 @@ export function LocalPage() {
     }
   }
 
+  const continueUnfinished = async () => {
+    if (running) return
+    const models = researchModelList()
+    setRunning(true)
+    setBatching(false)
+    setStopping(false)
+    stopDesk.current = false
+    setRunErr(null)
+    setDoneTicker(null)
+    setProgress('Finding companies that do not have a fresh local note…')
+    try {
+      const stored = readListRun(window.localStorage)
+      let tickers: string[] = []
+      let name = 'GuruFocus overview'
+      if (stored?.tickers.length) {
+        tickers = stored.tickers
+        name = stored.listName || name
+      } else {
+        const data = await api<{ list?: { stocks?: { symbol?: string }[] } }>(
+          '/api/v2/builder/gurufocus/overview',
+        )
+        const seen = new Set<string>()
+        for (const row of data.list?.stocks || []) {
+          const symbol = (row.symbol || '').trim().toUpperCase()
+          if (!symbol || seen.has(symbol)) continue
+          seen.add(symbol)
+          tickers.push(symbol)
+        }
+      }
+      if (!tickers.length) {
+        setRunErr('No GuruFocus companies are on the desk.')
+        setProgress('')
+        return
+      }
+      const local = await api<SavedReport[]>('/api/local/reports')
+      const now = Date.now()
+      const windowLabel = resumeWindowLabel(resumeHours)
+      const { queue, skipped } = pendingQueue(
+        tickers,
+        models,
+        Array.isArray(local) ? local : [],
+        new Set(),
+        now,
+        resumeWindowMs(resumeHours),
+      )
+      if (!queue.length) {
+        setProgress(`Every company in ${name} already has a local note from the last ${windowLabel}.`)
+        return
+      }
+      const modelNames = models.map((model) => shortModelLabel(model)).join(', ')
+      const go = window.confirm(
+        `Continue ${modelNames} on ${queue.length} unfinished companies in ${name}. ${skipped} already have a local note from the last ${windowLabel} and will be skipped. Each remaining company finishes before the next starts.`,
+      )
+      if (!go) {
+        setProgress('')
+        return
+      }
+      setBatching(true)
+      await runTickerQueue(queue)
+    } catch (e) {
+      setRunErr(e instanceof Error ? e.message : 'Could not continue the unfinished companies')
+    } finally {
+      setRunning(false)
+      setBatching(false)
+      setStopping(false)
+      stopDesk.current = false
+    }
+  }
+
   const askQuestion = async () => {
     const q = question.trim()
     if (!q) return
@@ -683,6 +754,16 @@ export function LocalPage() {
     setRunErr(null)
     setDoneTicker(null)
     setProgress('')
+    rememberListRun(
+      {
+        kind: board ? 'boards' : 'gurufocus',
+        listId: pickListId,
+        listName,
+        tickers: unique,
+        startedAt: Date.now(),
+      },
+      window.localStorage,
+    )
     try {
       await runTickerQueue(unique.map((tk) => ({ tk, models })))
     } finally {
@@ -903,6 +984,17 @@ export function LocalPage() {
                   type="button"
                   role="menuitem"
                   disabled={!online || running || stopping}
+                  onClick={() => {
+                    setRunOpen(false)
+                    void continueUnfinished()
+                  }}
+                >
+                  Continue unfinished
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={!online || running || stopping}
                   onClick={() => void openPick('gurufocus')}
                 >
                   GuruFocus watchlist
@@ -1016,6 +1108,7 @@ export function LocalPage() {
         <p className={styles.meta}>
           Run desk reports uses the companies on the desk saved-reports list, one company at a time.
           Resume desk reports skips a local note newer than the cutoff and continues with the rest.
+          Continue unfinished picks up the last GuruFocus or track-board run, and otherwise the full GuruFocus overview, skipping companies that already have a local note inside the cutoff.
         </p>
         {progress && <p className={styles.meta}>{progress}</p>}
         {runErr && <p className={styles.warn}>{runErr}</p>}

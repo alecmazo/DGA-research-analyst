@@ -5,6 +5,7 @@ export const DEFAULT_RESUME_HOURS = 24
 export const RESUME_HOURS_KEY = 'dga.local.resumeHours'
 export const DESK_RUN_MEMORY_MS = 8 * 60 * 60 * 1000
 export const DESK_RUN_KEY = 'dga.local.deskRun'
+export const LIST_RUN_KEY = 'dga.local.listRun'
 
 export function resumeWindowMs(hours: number): number {
   const picked = (RESUME_HOUR_CHOICES as readonly number[]).includes(hours) ? hours : DEFAULT_RESUME_HOURS
@@ -160,6 +161,43 @@ export function rememberDeskSave(
     storage.setItem(DESK_RUN_KEY, JSON.stringify({ startedAt, done }))
   } catch {
     /* Private mode can refuse the write. The saved note still counts. */
+  }
+}
+
+export type ListRun = {
+  kind: 'gurufocus' | 'boards'
+  listId: string
+  listName: string
+  tickers: string[]
+  startedAt: number
+}
+
+export function rememberListRun(run: ListRun, storage: Pick<Storage, 'setItem'>) {
+  try {
+    storage.setItem(LIST_RUN_KEY, JSON.stringify(run))
+  } catch {
+    /* Private mode can refuse the write. Continue still has the GuruFocus overview. */
+  }
+}
+
+export function readListRun(storage: Pick<Storage, 'getItem'>): ListRun | null {
+  try {
+    const raw = storage.getItem(LIST_RUN_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as ListRun
+    const tickers = Array.isArray(parsed?.tickers)
+      ? parsed.tickers.map((ticker) => String(ticker || '').trim().toUpperCase()).filter(Boolean)
+      : []
+    if (!tickers.length) return null
+    return {
+      kind: parsed.kind === 'boards' ? 'boards' : 'gurufocus',
+      listId: String(parsed.listId || ''),
+      listName: String(parsed.listName || ''),
+      tickers,
+      startedAt: Number(parsed.startedAt) || 0,
+    }
+  } catch {
+    return null
   }
 }
 

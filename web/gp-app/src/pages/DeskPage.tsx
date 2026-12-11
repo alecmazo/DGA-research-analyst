@@ -791,15 +791,20 @@ export function DeskPage() {
         <div className={styles.pulse}>
           <div className={styles.meta}>
             {brief.source === 'Finance Manager Bot'
-              ? 'Source: Finance Manager Bot'
+              ? `Source: Finance Manager Bot${brief.date_str ? ` · ${brief.date_str}` : ''}`
               : `Source: ${brief.source || brief.model || 'Desk schedule'}`}
           </div>
+          {brief.source === 'Finance Manager Bot' && brief.filed_today === false && (
+            <p className={styles.meta}>
+              This is the last note the Finance Manager Bot filed. Today's briefing has not arrived.
+            </p>
+          )}
           {brief.source !== 'Finance Manager Bot' && (
             <p className={styles.meta}>
               Finance Manager Bot has not filed today's briefing in this desk.
             </p>
           )}
-          <pre className={styles.pulsePre}>{brief.markdown.slice(0, 6000)}</pre>
+          <pre className={styles.pulsePre}>{brief.markdown.slice(0, 24000)}</pre>
         </div>
       ) : (
         <div className={styles.emptyBlock}>

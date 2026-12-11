@@ -3,7 +3,7 @@ import type { MouseEvent } from 'react'
 import { CollapsibleCard } from '@/components/ui/CollapsibleCard'
 import { Button } from '@/components/ui/Button'
 import { Empty, Spinner } from '@/components/ui/Empty'
-import { api } from '@/lib/api'
+import { api, apiRetry } from '@/lib/api'
 import { fmtPx } from '@/lib/format'
 import type {
   CoverageRow,
@@ -149,7 +149,7 @@ export function CompanyDashboard({
       setInput(t)
       onViewed?.(t)
       try {
-        const d = await api<Dashboard>(
+        const d = await apiRetry<Dashboard>(
           `/api/financials/${encodeURIComponent(t)}/dashboard?period_type=${encodeURIComponent(pt)}`,
         )
         if (gen !== loadGen.current) return
@@ -169,7 +169,12 @@ export function CompanyDashboard({
       } catch (e) {
         if (gen !== loadGen.current) return
         setDash(null)
-        setErr(e instanceof Error ? e.message : 'Dashboard failed')
+        const message = e instanceof Error ? e.message : ''
+        setErr(
+          /Failed to fetch|NetworkError|Load failed/i.test(message)
+            ? `The financials for ${t} did not load. The filing is in the store. Open the section again.`
+            : message || 'Dashboard failed',
+        )
       } finally {
         if (gen === loadGen.current) setLoading(false)
       }

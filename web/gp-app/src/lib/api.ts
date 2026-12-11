@@ -63,6 +63,28 @@ export async function api<T = unknown>(
   })
 }
 
+/** A dashboard fetch can fail once even when the filing is already stored. */
+export async function apiRetry<T = unknown>(path: string, tries = 3): Promise<T> {
+  let last: unknown
+  for (let attempt = 0; attempt < tries; attempt++) {
+    try {
+      return await api<T>(path)
+    } catch (err) {
+      last = err
+      const message = err instanceof Error ? err.message : ''
+      const status = err instanceof ApiError ? err.status : 0
+      const transient =
+        /Failed to fetch|NetworkError|Load failed|HTTP 502|HTTP 503|HTTP 504/i.test(message) ||
+        status === 502 ||
+        status === 503 ||
+        status === 504
+      if (!transient || attempt === tries - 1) throw err
+      await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)))
+    }
+  }
+  throw last
+}
+
 /** Authenticated blob fetch (audio samples, etc.). */
 export async function apiBlob(path: string): Promise<Blob> {
   return tracked(path, async () => {
@@ -507,6 +529,7 @@ export type DailyBrief = {
   model?: string
   source?: string
   finance_manager?: boolean
+  filed_today?: boolean
   exists?: boolean
 }
 
@@ -646,6 +669,8 @@ export type SavedReport = {
     generated_at?: string | null
     rating?: string | null
     value_basis?: string | null
+    bull_price?: number | null
+    bear_price?: number | null
   }[]
 }
 
