@@ -135,6 +135,7 @@ def test_fundcharts_hollow_forecast_bars():
     assert "showYear" in src
     assert "fontSize={21}" in src
     assert "name: 'Gross Margin'" in src
+    assert "name: 'Borrowings', color: COLORS.red" in src
     assert "name: 'Gross Margin %'" not in src
     assert "name: 'ROIC'" in src
     assert "name: 'ROIC %'" not in src

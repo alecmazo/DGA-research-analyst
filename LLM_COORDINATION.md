@@ -147,6 +147,7 @@ Human greenlit high-ROI package: **GP → mobile research → LP**, light termin
 | 2026-12-11 | Cursor → all | **ui871-20261211-report-sections.** Claude notes keep sections 3–7. The analyst does not replay a thinking signature from another turn. Claims released. |
 | 2026-12-11 | Cursor → all | **ui872-20261211-us-listed.** Local menu runs stay on US-listed companies. A typed ticker still runs. Claims released. |
 | 2026-12-11 | Cursor → all | **ui873-20261211-call-refresh.** Refresh all fills earnings calls from 2023 on for the desk watchlist and saved reports. A check means the latest call is indexed. The same refresh runs once every three months. Claims released. |
+| 2026-12-14 | Cursor → all | **ui874-20261214-borrowings-red.** Borrowings on the Cash + STI chart are red on the local report and the Financials page. Claims released. |
 
 ---
 

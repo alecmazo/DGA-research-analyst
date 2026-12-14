@@ -536,7 +536,7 @@ export function FundCharts({
       labels,
       series: [
         { name: 'Cash + STI', color: COLORS.green, values: col(histSeries, 'cash') },
-        { name: 'Borrowings', color: COLORS.orange, values: col(histSeries, 'borrowings') },
+        { name: 'Borrowings', color: COLORS.red, values: col(histSeries, 'borrowings') },
         { name: 'Lease liabilities *', color: COLORS.purple, values: col(histSeries, 'leases') },
       ],
     },
