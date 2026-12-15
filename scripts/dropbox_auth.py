@@ -13,6 +13,14 @@ import sys
 import urllib.parse
 import urllib.request
 import json
+from pathlib import Path
+
+# Repo root, so this one-shot script can share the account_id rule.
+_ROOT = Path(__file__).resolve().parents[1]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+from dropbox_identity import account_id_of  # noqa: E402
 
 
 def main() -> None:
@@ -73,8 +81,17 @@ def main() -> None:
     print(f"DROPBOX_APP_SECRET={app_secret}")
     print(f"DROPBOX_REFRESH_TOKEN={refresh_token}")
     print("=" * 55)
-    print(f"\nDropbox account: {resp.get('account_id', '(unknown)')}")
-    print("Done. These tokens never expire — store them safely.")
+    # /oauth2/token also returns uid (deprecated) and may include email.
+    # Neither identifies the account. One email can own several workspaces.
+    account_id = account_id_of(resp)
+    if account_id:
+        print(f"\nDropbox account_id: {account_id}")
+        print("Optional Railway pin: DROPBOX_ACCOUNT_ID=" + account_id)
+        print("This refresh token is bound to that account_id, not to an email.")
+    else:
+        print("\nDropbox account_id: (missing)")
+        print("Do not key this app on the email address or the legacy uid.")
+    print("Done. The refresh token does not expire — store it safely.")
 
 
 if __name__ == "__main__":

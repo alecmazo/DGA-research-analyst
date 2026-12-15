@@ -42,7 +42,11 @@ GAMMA_PACKAGES_SITE = (
     or "https://corporate.edytasliwinska.com/"
 )
 
-_DROPBOX_CLIENT_CACHE: dict[str, Any] = {"client": None, "failed": False}
+_DROPBOX_CLIENT_CACHE: dict[str, Any] = {
+    "client": None,
+    "failed": False,
+    "account_id": None,
+}
 
 
 def data_dir() -> Path:
@@ -90,8 +94,25 @@ def _optional_env(key: str, default: str = "") -> str:
     return (os.environ.get(key) or default).strip()
 
 
+def _require_dropbox_account(account) -> str:
+    """Identify the token's account by account_id. Email is not a key."""
+    import sys
+    from pathlib import Path
+
+    root = str(Path(__file__).resolve().parents[3])
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    from dropbox_identity import require_account
+
+    return require_account(account)
+
+
 def _dropbox_client():
-    """Return a cached Dropbox client, or None if not configured."""
+    """Return a cached Dropbox client, or None if not configured.
+
+    Uses the same single DROPBOX_REFRESH_TOKEN as the research portal.
+    The account is account_id from users/get_current_account, never email.
+    """
     if _DROPBOX_CLIENT_CACHE["client"] is not None:
         return _DROPBOX_CLIENT_CACHE["client"]
     if _DROPBOX_CLIENT_CACHE["failed"]:
@@ -113,13 +134,15 @@ def _dropbox_client():
             app_key=app_key,
             app_secret=app_secret,
         )
-        dbx.users_get_current_account()
-        _DROPBOX_CLIENT_CACHE["client"] = dbx
-        return dbx
+        account_id = _require_dropbox_account(dbx.users_get_current_account())
     except Exception as exc:  # noqa: BLE001
         log.warning("Dropbox client init failed: %s", exc)
         _DROPBOX_CLIENT_CACHE["failed"] = True
         return None
+    _DROPBOX_CLIENT_CACHE["client"] = dbx
+    _DROPBOX_CLIENT_CACHE["account_id"] = account_id
+    log.info("Dropbox connected account_id=%s", account_id)
+    return dbx
 
 
 def _ensure_dropbox_folder(dbx: Any, folder: str) -> None:

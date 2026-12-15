@@ -13905,15 +13905,22 @@ def _drive_find_file(svc, folder_id: str, filename: str) -> str | None:
 # (/Apps/DGA Research/ in your Dropbox). We write directly to that root.
 DROPBOX_DEFAULT_FOLDER = ""
 
-_DROPBOX_CLIENT_CACHE: dict[str, Any] = {"client": None}
+_DROPBOX_CLIENT_CACHE: dict[str, Any] = {"client": None, "account_id": None}
 
 
 def _dropbox_client():
-    """Return a cached Dropbox client, or None if not configured."""
+    """Return a cached Dropbox client, or None if not configured.
+
+    One refresh token in the environment, bound to one Dropbox account.
+    users/get_current_account identifies that account by account_id. Email is
+    not read. When DROPBOX_ACCOUNT_ID is set, a token for any other account
+    is refused and nothing is cached.
+    """
     if _DROPBOX_CLIENT_CACHE["client"] is not None:
         return _DROPBOX_CLIENT_CACHE["client"]
     try:
         import dropbox  # type: ignore
+        from dropbox_identity import DropboxAccountError, require_account
     except ImportError:
         return None
     refresh_token = _optional_env("DROPBOX_REFRESH_TOKEN")
@@ -13927,11 +13934,17 @@ def _dropbox_client():
             app_key=app_key,
             app_secret=app_secret,
         )
-        dbx.users_get_current_account()  # validate credentials on first use
-        _DROPBOX_CLIENT_CACHE["client"] = dbx
-        return dbx
+        # The SDK refreshes the short-lived access token on this first call.
+        account_id = require_account(dbx.users_get_current_account())
+    except DropboxAccountError as exc:
+        print(f"[dropbox] {exc}", flush=True)
+        return None
     except Exception:
         return None
+    _DROPBOX_CLIENT_CACHE["client"] = dbx
+    _DROPBOX_CLIENT_CACHE["account_id"] = account_id
+    print(f"[dropbox] connected account_id={account_id}", flush=True)
+    return dbx
 
 
 def _dropbox_folder() -> str:
