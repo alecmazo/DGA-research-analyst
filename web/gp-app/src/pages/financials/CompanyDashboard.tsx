@@ -4,7 +4,8 @@ import { CollapsibleCard } from '@/components/ui/CollapsibleCard'
 import { Button } from '@/components/ui/Button'
 import { Empty, Spinner } from '@/components/ui/Empty'
 import { api, apiRetry } from '@/lib/api'
-import { fmtPx } from '@/lib/format'
+import { capitalAtReportPrice, impliedUpside } from '@/lib/coverPrice'
+import { fmtPct, fmtPx, pctClass } from '@/lib/format'
 import type {
   CoverageRow,
   Dashboard,
@@ -107,6 +108,10 @@ type Props = {
   snapshot?: boolean
   /** Narrow column beside a report. Cards stack, one per row. */
   rail?: boolean
+  /** Price printed on the report. Market cap and EV follow this, not the live last. */
+  reportPrice?: number | null
+  /** The report's target, so the live line can show its own upside. */
+  reportTarget?: number | null
 }
 
 export function CompanyDashboard({
@@ -119,6 +124,8 @@ export function CompanyDashboard({
   reloadKey = 0,
   snapshot = false,
   rail = false,
+  reportPrice = null,
+  reportTarget = null,
 }: Props) {
   const shownPeriod: PeriodType = snapshot ? 'annual' : period
   const [input, setInput] = useState(ticker)
@@ -290,7 +297,8 @@ export function CompanyDashboard({
         ? (dash.price as { last: number }).last
         : null
 
-  const km = dash?.key_metrics || {}
+  const km = capitalAtReportPrice(dash?.key_metrics || {}, price, reportPrice)
+  const liveUpside = impliedUpside(reportTarget, price)
   const sc = dash?.dga_score || {}
   const comps = sc.components || {}
   const explain = (sc.explain || {}) as DgaScoreExplain
@@ -476,6 +484,11 @@ export function CompanyDashboard({
                 {dash.rating && (
                   <span className={styles.ratingPill}>
                     {String(dash.rating).toUpperCase()}
+                  </span>
+                )}
+                {liveUpside != null && (
+                  <span className={`${styles.dayMove} ${pctClass(liveUpside) || ''}`}>
+                    Live upside {fmtPct(liveUpside)}
                   </span>
                 )}
               </div>
@@ -664,6 +677,10 @@ export function CompanyDashboard({
                   val={
                     ttm.revenue != null ? `$${gfMoney(ttm.revenue)}` : '—'
                   }
+                />
+                <Ttm
+                  lbl="EBITDA"
+                  val={ttm.ebitda != null ? `$${gfMoney(ttm.ebitda)}` : '—'}
                 />
                 <Ttm
                   lbl="Net Income"

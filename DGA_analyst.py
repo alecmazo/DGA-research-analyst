@@ -2170,67 +2170,14 @@ def stamp_live_cover_price(
 
 
 def refresh_displayed_cover_price(report_text: str, price, as_of: str | None = None) -> str:
-    """Show today's last on the cover of a saved note.
+    """A saved note keeps the price from the day it was written.
 
-    The stored report keeps the price from the day it was written. Reading it
-    later was still showing that print (CAT stayed at $887.51 from May while
-    the shares traded near $563). The research date stays. The Current Price
-    line, its as-of date, the implied return, and the same dollar amount in
-    the opening paragraph move to this price. The file on disk is not rewritten.
+    Reading the note used to paint today's last over that print. The report
+    price, the date, and the upside stay as filed. The live last stays on
+    the company line.
     """
-    if not report_text or price is None:
-        return report_text or ""
-    try:
-        px = float(price)
-    except (TypeError, ValueError):
-        return report_text
-    if px <= 0:
-        return report_text
-    old_m = re.search(
-        r"(?:\*\*)?Current Price:(?:\*\*)?\s*\$([0-9]{1,5}(?:,[0-9]{3})*(?:\.[0-9]+)?)",
-        report_text[:8000],
-        re.IGNORECASE,
-    )
-    old = None
-    if old_m:
-        try:
-            old = float(old_m.group(1).replace(",", ""))
-        except ValueError:
-            old = None
-    old_ret = re.search(
-        r"Implied Return:\s*([+-]?\d+(?:\.\d+)?\s*%)",
-        report_text[:5000],
-        re.IGNORECASE,
-    )
-    day = str(as_of or datetime.now().strftime("%Y-%m-%d"))[:10]
-    stamped = stamp_live_cover_price(report_text, px, day, rewrite_header_date=False)
-    if old is None or abs(old - px) < 0.005:
-        return stamped
-    shown = f"${px:,.2f}"
-    amounts = {f"${old:,.2f}", f"${old:.2f}"}
-    head, tail = stamped[:4500], stamped[4500:]
-    for amount in amounts:
-        if amount != shown:
-            head = head.replace(amount, shown)
-    if old_ret is not None:
-        try:
-            up = None
-            pt = re.search(
-                r"12-Month Price Target:\*\*\s*\$([0-9]{1,5}(?:,[0-9]{3})*(?:\.[0-9]+)?)",
-                stamped[:5000],
-                re.IGNORECASE,
-            )
-            if pt:
-                target = float(pt.group(1).replace(",", ""))
-                up = (target - px) / px * 100.0
-        except (TypeError, ValueError, ZeroDivisionError):
-            up = None
-        if up is not None:
-            bare = re.sub(r"\s+", "", old_ret.group(1)).lstrip("+")
-            plain = f"{up:.1f}%"
-            if bare and bare != plain:
-                head = head.replace(bare, plain)
-    return head + tail
+    del price, as_of
+    return report_text or ""
 
 
 def edgar_period_is_newer(stored_end: str | None, edgar_end: str | None) -> bool:
@@ -10301,6 +10248,8 @@ def what_changed_section(prior: dict | None, summary: dict | None, thesis: str =
             return "—"
         return f"${n:,.2f}"
 
+    old_px = prior.get("current_price")
+    new_px = summary.get("current_price")
     old_r = old_rating or "—"
     same_rating = old_r.lower() == new_rating.lower()
     try:
@@ -10332,7 +10281,8 @@ def what_changed_section(prior: dict | None, summary: dict | None, thesis: str =
     return (
         "## Thesis Continuity vs Prior DGA Report\n\n"
         f"**Thesis status: {status}**\n\n"
-        f"- Rating: {old_r} → {new_rating}. Target: {money(old_pt)} → {money(new_pt)}."
+        f"- Rating: {old_r} → {new_rating}. Target: {money(old_pt)} → {money(new_pt)}. "
+        f"Report price: {money(old_px)} → {money(new_px)}."
         f"{when_bit}\n"
         f"{changed}\n"
     )
@@ -11776,15 +11726,15 @@ def _analyze_ticker_impl(ticker: str, *, system_prompt: str, generate_gamma: boo
         titles = plan.get("titles") or []
         if plan.get("tail") and titles == []:
             missing = _munger_missing(report_text or "") if _prov in ("grok", "claude") else []
-            if missing and any(s in (report_text or "") for s in ("8.5.1", "8.5.2", "8.5.3")):
+            if missing:
                 ask = (
-                    "The report was cut off inside SECTION 8.5. Continue from the "
-                    "cutoff. Do not repeat subsections already written. Write "
-                    + ", ".join(f"### {s}" for s in missing)
-                    + " as real paragraphs. ### 8.5.7 must say buy, pass, or "
-                    "too-hard, with one reason. Do not invent figures that are "
-                    "not in the cutoff.\n\n"
-                    f"CUTOFF:\n{tail}"
+                    "SECTION 8.5 is not finished. Write ONLY the Munger subsections "
+                    "listed below. Each one is a ### heading on its own line, then a "
+                    "real paragraph. Do not repeat earlier sections. Do not skip one. "
+                    "### 8.5.7 must say buy, pass, or too-hard, with one reason. "
+                    "Do not invent figures that are not in the cutoff.\n"
+                    + "\n".join(f"### {s}" for s in missing)
+                    + f"\n\nCUTOFF:\n{tail}"
                 )
             else:
                 rest = [
@@ -11833,7 +11783,7 @@ def _analyze_ticker_impl(ticker: str, *, system_prompt: str, generate_gamma: boo
             return splice_before_section(report_text or "", more, plan.get("before") or "8")
         return (report_text or "").rstrip() + "\n\n" + more.strip() + "\n"
 
-    for _pass in (1, 2):
+    for _pass in (1, 2, 3):
         plan = continuation_plan(report_text, _prov)
         if not plan:
             break

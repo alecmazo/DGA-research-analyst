@@ -282,7 +282,7 @@ def test_cover_price_is_replaced_with_the_live_last():
     assert "June 08, 2026" not in out
 
 
-def test_reading_a_saved_note_shows_todays_price():
+def test_reading_a_saved_note_keeps_the_filed_price():
     import DGA_analyst as analyst
     src = (
         "**DGA CAPITAL RESEARCH** | May 22, 2026\n\n"
@@ -292,16 +292,11 @@ def test_reading_a_saved_note_shows_todays_price():
         "representing 18.3% upside from the current $887.51 level.\n"
     )
     out = analyst.refresh_displayed_cover_price(src, 563.25, "2026-12-08")
+    assert out == src
     assert "May 22, 2026" in out
-    assert "$887.51" not in out
-    assert "$563.25" in out
-    assert "as of 2026-12-08" in out
-    assert "18.3%" not in out
-    assert "+86.4%" in out
-    assert "86.4% upside" in out
-    assert "$336.24" in out
-    same = analyst.refresh_displayed_cover_price(out, 563.25, "2026-12-08")
-    assert same == out
+    assert "$887.51" in out
+    assert "as of 2026-05-22" in out
+    assert "$563.25" not in out
 
 
 def test_quote_endpoint_does_not_prefer_a_multi_day_store_price():
@@ -311,11 +306,20 @@ def test_quote_endpoint_does_not_prefer_a_multi_day_store_price():
     assert fn.find("max_age_s=90") < fn.find("get_quotes")
     assert fn.find("get_quotes") < fn.find("max_age_s=4 * 86400")
     report = src.split("def get_report(", 1)[1].split("\ndef _iso(", 1)[0]
-    assert "refresh_displayed_cover_price" in report
+    assert "refresh_displayed_cover_price" not in report
+    assert "The cover price stays the price from the day the note was written." in report
     page = (ROOT / "web/gp-app/src/pages/ReportPage.tsx").read_text(encoding="utf-8")
     modal = (ROOT / "web/gp-app/src/components/desk/ReportModal.tsx").read_text(encoding="utf-8")
-    assert "stampCoverPrice" in page
-    assert "stampCoverPrice" in modal
+    dash = (ROOT / "web/gp-app/src/pages/financials/CompanyDashboard.tsx").read_text(encoding="utf-8")
+    assert "filedCoverPrice" in page
+    assert "filedCoverPrice" in modal
+    assert "Report Price" in page
+    assert "Report Price" in modal
+    assert "stampCoverPrice" not in page
+    assert "stampCoverPrice" not in modal
+    assert "reportPrice={reportPrice}" in page
+    assert "Live upside" in dash
+    assert "lbl=\"EBITDA\"" in dash
     assert "known?.price == null" not in page
     assert "known?.price == null" not in modal
 
@@ -367,3 +371,41 @@ def test_newer_edgar_period_forces_a_filing_pull():
     server = (ROOT / "api/server.py").read_text(encoding="utf-8")
     assert '"commit_message"' in server
     assert "RAILWAY_GIT_COMMIT_MESSAGE" in server
+
+
+def test_a_new_report_names_the_old_report_price():
+    import DGA_analyst as analyst
+    text = analyst.what_changed_section(
+        {"rating": "Buy", "price_target": 545, "current_price": 380, "asof": "2026-05-18"},
+        {"rating": "Buy", "price_target": 545, "current_price": 424.8},
+        "The thesis is unchanged.",
+    )
+    assert "Report price: $380.00 → $424.80" in text
+    src = (ROOT / "DGA_analyst.py").read_text(encoding="utf-8")
+    assert "for _pass in (1, 2, 3)" in src
+    assert "SECTION 8.5 is not finished" in src
+    assert "### 8.5.7 must say buy, pass, or too-hard" in src
+    server = (ROOT / "api/server.py").read_text(encoding="utf-8")
+    assert '"current_price": {"from": _f(prior.get("current_price"))' in server
+
+
+def test_annual_ebitda_needs_four_quarters():
+    import ast
+    from datetime import date
+    src = (ROOT / "api/domains/_financials_body.py").read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    names = {"_dash_f", "_dash_ebitda_of", "_annual_ebitda_from_quarters"}
+    nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names]
+    ns: dict = {}
+    exec(compile(ast.Module(body=nodes, type_ignores=[]), "fin", "exec"), ns)
+    annual = [{"period_end": date(2026, 6, 30)}]
+    quarters = [
+        {"period_end": date(2025, 9, 30), "ebitda": 45e9},
+        {"period_end": date(2025, 12, 31), "ebitda": 46e9},
+        {"period_end": date(2026, 3, 31), "ebitda": None, "operating_income": 38e9},
+        {"period_end": date(2026, 6, 30), "ebitda": 51e9},
+    ]
+    assert ns["_annual_ebitda_from_quarters"](annual, quarters) == {}
+    quarters[2]["dep_amort"] = 8e9
+    filled = ns["_annual_ebitda_from_quarters"](annual, quarters)
+    assert filled[date(2026, 6, 30)] == 45e9 + 46e9 + (38e9 + 8e9) + 51e9

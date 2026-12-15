@@ -5184,6 +5184,47 @@ def _dga_score_universe(min_score: float = _DGA_SCORED_MIN,
     return list(out)
 
 
+def _dash_ebitda_of(row: dict) -> float | None:
+    """EBITDA on the row, or operating income plus D&A when both are stored."""
+    v = _dash_f((row or {}).get("ebitda"))
+    if v is not None:
+        return v
+    opin = _dash_f((row or {}).get("operating_income"))
+    da = _dash_f((row or {}).get("dep_amort"))
+    if opin is not None and da is not None:
+        return opin + da
+    return None
+
+
+def _annual_ebitda_from_quarters(annual_rows: list, quarter_rows: list) -> dict:
+    """Full-year EBITDA from four quarters that each have a figure.
+
+    A year with a blank quarter stays blank. A three-quarter sum is not a year.
+    """
+    ends = []
+    for row in annual_rows or []:
+        pe = row.get("period_end")
+        if pe is not None:
+            ends.append(pe)
+    ends.sort()
+    out = {}
+    prev = None
+    for end in ends:
+        window = [
+            q for q in (quarter_rows or [])
+            if q.get("period_end") is not None
+            and (prev is None or q["period_end"] > prev)
+            and q["period_end"] <= end
+        ]
+        if len(window) > 4:
+            window = window[-4:]
+        vals = [_dash_ebitda_of(q) for q in window]
+        if len(window) == 4 and all(v is not None for v in vals):
+            out[end] = sum(vals)
+        prev = end
+    return out
+
+
 def _dash_ttm_from_quarters(quarters: list) -> dict:
     """Sum last ≤4 discrete quarters into a TTM block. Pure arithmetic."""
     qs = [q for q in (quarters or []) if q][-4:]
@@ -5193,8 +5234,10 @@ def _dash_ttm_from_quarters(quarters: list) -> dict:
         vals = [_dash_f(q.get(k)) for q in qs]
         nums = [v for v in vals if v is not None]
         return sum(nums) if nums else None
-    rev, ni, fcf, ocf, ebitda, opin = (s("revenue"), s("net_income"), s("free_cash_flow"),
-                                       s("operating_cash_flow"), s("ebitda"), s("operating_income"))
+    ebitda_parts = [_dash_ebitda_of(q) for q in qs]
+    ebitda = sum(v for v in ebitda_parts if v is not None) if any(v is not None for v in ebitda_parts) else None
+    rev, ni, fcf, ocf, opin = (s("revenue"), s("net_income"), s("free_cash_flow"),
+                               s("operating_cash_flow"), s("operating_income"))
     # Prefer sum of quarterly diluted EPS; else NI / latest shares.
     eps_parts = [_dash_f(q.get("diluted_eps")) for q in qs]
     eps_nums = [v for v in eps_parts if v is not None]
@@ -5817,11 +5860,17 @@ def financials_dashboard(ticker: str, request: Request, period_type: str = "annu
     # ── Per-period series with computed ROIC / WACC / share Δ ───
     series = []
     prev_shares = None
+    year_ebitda = (
+        _annual_ebitda_from_quarters(annuals, quarters_all) if pt == "annual" else {}
+    )
     for r in rows:
         fy, fp = r.get("fy"), (r.get("fp") or "")
         label = (f"FY{fy}" if pt == "annual" else f"{fp}'{str(fy)[-2:]}")
         rev   = _dash_f(r.get("revenue"));            ni   = _dash_f(r.get("net_income"))
-        ebitda = _dash_f(r.get("ebitda"));            opin = _dash_f(r.get("operating_income"))
+        ebitda = _dash_ebitda_of(r)
+        if ebitda is None and pt == "annual":
+            ebitda = year_ebitda.get(r.get("period_end"))
+        opin = _dash_f(r.get("operating_income"))
         cash  = _dash_cash_of(r)
         debt  = _dash_debt_of(r)
         leases = _dash_leases_of(r)

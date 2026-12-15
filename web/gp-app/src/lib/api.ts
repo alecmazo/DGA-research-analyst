@@ -612,6 +612,10 @@ export type ReportDelta = {
     to?: number | null
     chg_pp?: number | null
   }
+  current_price?: {
+    from?: number | null
+    to?: number | null
+  }
 }
 
 export type SavedReport = {
@@ -729,6 +733,7 @@ export type ReportHistoryVersion = {
   rating?: string | null
   price_target?: number | null
   upside_pct?: number | null
+  current_price?: number | null
   has_md?: boolean
   is_current?: boolean
   version_count?: number

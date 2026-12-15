@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { api, type Quote, type ReportDetail } from '@/lib/api'
 import { publishQuotes } from '@/lib/quoteBook'
-import { impliedUpside, stampCoverPrice } from '@/lib/coverPrice'
+import { filedCoverPrice, impliedUpside, reportDay } from '@/lib/coverPrice'
 import { fmtPct, fmtPx, pctClass, printEngineName, relativeTime } from '@/lib/format'
 import { renderMd, reportMarkdown } from '@/lib/md'
 import styles from './deskWidgets.module.css'
@@ -65,16 +65,13 @@ export function ReportModal({ ticker, provider = 'grok', onClose }: Props) {
   }, [onClose])
 
   const md = reportMarkdown(data)
-  const quotePx = quote?.price != null ? Number(quote.price) : null
-  const shownPrice =
-    quotePx != null && !Number.isNaN(quotePx) ? quotePx : (data?.current_price ?? null)
-  const shownMd = useMemo(() => {
-    if (!md || shownPrice == null || Number.isNaN(Number(shownPrice))) return md
-    return stampCoverPrice(md, Number(shownPrice), quote?.as_of)
-  }, [md, shownPrice, quote?.as_of])
+  const filed = filedCoverPrice(md)
+  const reportPrice = filed?.price ?? data?.current_price ?? null
+  const shownMd = md
   const html = useMemo(() => (shownMd ? renderMd(shownMd) : ''), [shownMd])
   const pct = quote?.pct ?? quote?.pct_change ?? data?.pct_change ?? null
-  const upside = impliedUpside(data?.price_target, shownPrice) ?? data?.upside_pct
+  const upside = impliedUpside(data?.price_target, reportPrice) ?? data?.upside_pct
+  const reportWhen = filed?.asOf || data?.report_date || data?.generated_at
   const shownProvider = (data?.provider || provider).toLowerCase()
 
   return (
@@ -122,8 +119,9 @@ export function ReportModal({ ticker, provider = 'grok', onClose }: Props) {
 
         <div className={styles.modalMetrics}>
           <div>
-            <span>Price</span>
-            <strong>{fmtPx(shownPrice)}</strong>
+            <span>Report Price</span>
+            <strong>{fmtPx(reportPrice)}</strong>
+            {reportWhen ? <em>{reportDay(reportWhen)}</em> : null}
           </div>
           <div>
             <span>Day</span>

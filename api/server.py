@@ -9271,7 +9271,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui874-20261214-borrowings-red"
+WEB_BUILD_VERSION = "ui875-20261215-report-price"
 
 
 @app.get("/api/build")
@@ -11262,7 +11262,7 @@ def _latest_archived_prior(ticker: str, provider: str) -> dict | None:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT rating, price_target, generated_at
+                SELECT rating, price_target, generated_at, report_md
                   FROM analyst_report_versions
                  WHERE ticker=%s AND provider=%s
                  ORDER BY generated_at DESC
@@ -11285,9 +11285,15 @@ def _latest_archived_prior(ticker: str, provider: str) -> dict | None:
         pt = float(row[1]) if row[1] is not None else None
     except (TypeError, ValueError):
         pt = None
+    filed_px = None
+    try:
+        filed_px = (analyst.extract_summary_from_report(row[3] or "") or {}).get("current_price")
+    except Exception:
+        filed_px = None
     return {
         "rating": row[0],
         "price_target": pt,
+        "current_price": filed_px,
         "asof": when,
         "generated_hint": when,
     }
@@ -11611,31 +11617,8 @@ def get_report(ticker: str, provider: str = "grok", as_stored: bool = False, mod
                 f"This report is not finished ({gap}). "
                 "Re-run Analyze to write the rest from the cutoff."
             )
-        # The saved cover keeps the price from the day the note was written.
-        # Show the last from this session instead. The file is not rewritten,
-        # and an older version keeps the price it was filed with.
-        try:
-            live = _report_display_quote(payload.get("ticker") or ticker)
-            px = live.get("price") if isinstance(live, dict) else None
-            md_now = payload.get("report_md") or ""
-            if px is not None and md_now:
-                as_of = str(live.get("as_of") or "")[:10]
-                payload["report_md"] = analyst.refresh_displayed_cover_price(
-                    md_now, px, as_of or None,
-                )
-                payload["current_price"] = px
-                if live.get("pct_change") is not None:
-                    payload["pct_change"] = live.get("pct_change")
-                pt = payload.get("price_target")
-                try:
-                    pt_f = float(pt) if pt is not None else None
-                    px_f = float(px)
-                    if pt_f and px_f:
-                        payload["upside_pct"] = round((pt_f - px_f) / px_f * 100.0, 2)
-                except (TypeError, ValueError, ZeroDivisionError):
-                    pass
-        except Exception as e:
-            print(f"[report] {ticker}: live cover price: {e!s:.120}", flush=True)
+        # The cover price stays the price from the day the note was written.
+        # The live last stays on the company line and does not replace it.
         try:
             md_now = payload.get("report_md") or ""
             prov_now = (payload.get("provider") or provider or "grok").lower()
@@ -18046,6 +18029,7 @@ def _report_delta_dict(prior: dict, new: dict) -> dict:
         "prior_report_date": prior.get("report_date"),
         "rating": {"from": prior.get("rating"), "to": new.get("rating")},
         "price_target": {"from": _f(prior.get("price_target")), "to": _f(new.get("price_target"))},
+        "current_price": {"from": _f(prior.get("current_price")), "to": _f(new.get("current_price"))},
         "upside_pct": {"from": _f(prior.get("upside_pct")), "to": _f(new.get("upside_pct"))},
     }
     p_pt, n_pt = out["price_target"]["from"], out["price_target"]["to"]
@@ -18069,10 +18053,14 @@ def _report_delta_dict(prior: dict, new: dict) -> dict:
     except Exception:
         pass
     # Changed flags for UI chips
+    p_px, n_px = out["current_price"]["from"], out["current_price"]["to"]
+    out["price_changed"] = (
+        p_px is not None and n_px is not None and abs(n_px - p_px) >= 0.01
+    )
     out["rating_changed"] = (prior.get("rating") or "") != (new.get("rating") or "") and bool(prior.get("rating") or new.get("rating"))
     out["pt_changed"] = p_pt is not None and n_pt is not None and abs(n_pt - p_pt) > 0.005 * max(abs(p_pt), 1)
     out["has_change"] = bool(
-        out["rating_changed"] or out["pt_changed"]
+        out["rating_changed"] or out["pt_changed"] or out["price_changed"]
         or (out.get("upside_pct") or {}).get("chg_pp") not in (None, 0)
         or out.get("days_since_prior") is not None
     )
@@ -18274,10 +18262,16 @@ def _archive_prior_report_version(cur, ticker: str, provider: str, new_summary: 
     if old_md.strip() == (new_md or "").strip():
         return None
 
+    try:
+        old_sum = analyst.extract_summary_from_report(old_md) or {}
+        prior["current_price"] = old_sum.get("current_price")
+    except Exception:
+        pass
     new_snap = {
         "rating": new_summary.get("rating"),
         "price_target": new_summary.get("price_target"),
         "upside_pct": new_summary.get("upside_pct"),
+        "current_price": new_summary.get("current_price"),
     }
     delta = _report_delta_dict(prior, new_snap)
     delta["version_index"] = vcount + 1  # the new report's index after this write

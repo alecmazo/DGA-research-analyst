@@ -12,7 +12,7 @@ import {
 } from '@/lib/api'
 import { getCachedUser } from '@/lib/auth'
 import { publishQuotes } from '@/lib/quoteBook'
-import { impliedUpside, stampCoverPrice } from '@/lib/coverPrice'
+import { filedCoverPrice, impliedUpside, reportDay } from '@/lib/coverPrice'
 import { fmtPct, fmtPx, pctClass, printEngineName, relativeTime, scrubPrintEngineNames } from '@/lib/format'
 import { shortModelLabel } from '@/lib/localOllama'
 import { grokEarningsHref } from '@/lib/grokEarnings'
@@ -46,6 +46,11 @@ function deltaBits(dlt: ReportDelta | null | undefined): string[] {
   if (dlt.upside_pct?.chg_pp != null) {
     const pp = Number(dlt.upside_pct.chg_pp)
     bits.push(`Upside ${pp >= 0 ? '+' : ''}${pp.toFixed(1)} pp`)
+  }
+  const pxFrom = dlt.current_price?.from
+  const pxTo = dlt.current_price?.to
+  if (pxFrom != null && pxTo != null && Math.abs(Number(pxTo) - Number(pxFrom)) >= 0.01) {
+    bits.push(`Report price ${fmtPx(pxFrom)} → ${fmtPx(pxTo)}`)
   }
   if (dlt.days_since_prior != null) {
     bits.push(`${dlt.days_since_prior}d since prior`)
@@ -297,14 +302,8 @@ export function ReportPage() {
 
   const currentMd = reportMarkdown(data)
   const md = viewId === 'current' ? currentMd : viewMd || ''
-  const quotePx = quote?.price != null ? Number(quote.price) : null
-  const shownPrice =
-    quotePx != null && !Number.isNaN(quotePx) ? quotePx : (data?.current_price ?? null)
   const pct = quote?.pct ?? quote?.pct_change ?? data?.pct_change ?? null
-  const shownMd = useMemo(() => {
-    if (viewId !== 'current' || !md || quotePx == null || Number.isNaN(quotePx)) return md
-    return stampCoverPrice(md, quotePx, quote?.as_of)
-  }, [md, viewId, quotePx, quote?.as_of])
+  const shownMd = md
   const shownProvider = isolated ? 'local' : (data?.provider || provider).toLowerCase()
   const showRail = !!ticker
   const localModel = (data?.model || 'gpt-oss-20b-finance').trim()
@@ -358,15 +357,19 @@ export function ReportPage() {
   const displayRating = viewSnap?.rating ?? data?.rating
   const displayTarget = viewSnap?.price_target ?? data?.price_target
   const storedUpside = viewSnap?.upside_pct ?? data?.upside_pct
-  const liveUpside =
-    viewId === 'current'
-      ? impliedUpside(displayTarget == null ? null : Number(displayTarget), shownPrice)
-      : null
-  const displayUpside = liveUpside != null ? liveUpside : storedUpside
+  const filed = filedCoverPrice(md)
+  const reportPrice =
+    filed?.price ??
+    (viewId === 'current' ? data?.current_price : viewSnap?.current_price) ??
+    null
+  const displayUpside =
+    impliedUpside(displayTarget == null ? null : Number(displayTarget), reportPrice) ??
+    storedUpside
   const displayWhen =
     viewId === 'current'
       ? data?.generated_at || data?.report_date
       : viewSnap?.generated_at || viewSnap?.report_date
+  const reportWhen = filed?.asOf || displayWhen
 
   const downloadExcel = async () => {
     if (!ticker) return
@@ -479,7 +482,7 @@ export function ReportPage() {
             provider: shownProvider,
             version_id: viewId === 'current' ? undefined : String(viewId),
             html,
-            price: fmtPx(quote?.price),
+            price: fmtPx(reportPrice),
             day: fmtPct(pct),
             rating: displayRating || '—',
             target: fmtTarget(displayTarget),
@@ -652,8 +655,9 @@ export function ReportPage() {
 
       <div className={styles.metrics}>
         <div>
-          <span>Price</span>
-          <strong>{fmtPx(shownPrice)}</strong>
+          <span>Report Price</span>
+          <strong>{fmtPx(reportPrice)}</strong>
+          {reportWhen && <em className={styles.metricDate}>{reportDay(reportWhen)}</em>}
         </div>
         <div>
           <span>Day</span>
@@ -771,7 +775,13 @@ export function ReportPage() {
         </div>
         {showRail && (
           <aside className={styles.stageRail} aria-label="Financials">
-            <CompanyDashboard ticker={ticker} snapshot rail />
+            <CompanyDashboard
+              ticker={ticker}
+              snapshot
+              rail
+              reportPrice={reportPrice}
+              reportTarget={displayTarget == null ? null : Number(displayTarget)}
+            />
           </aside>
         )}
       </div>

@@ -1,11 +1,64 @@
 /**
- * The saved note keeps the price from the day it was written. While the
- * current version is on screen, the cover last and the implied return follow
- * the live quote. An older version is left as it was filed.
+ * A saved note keeps the price from the day it was written. The report
+ * header shows that print as Report Price. The live quote stays on the
+ * company line and is not written back onto the note.
  */
 
 const COVER_PRICE =
-  /((?:\*\*)?Current Price:(?:\*\*)?\s*)\$([0-9]{1,5}(?:,[0-9]{3})*(?:\.[0-9]+)?)(\s*\(as of [^)]*\))?/i
+  /((?:\*\*)?Current Price:(?:\*\*)?\s*)\$([0-9]{1,5}(?:,[0-9]{3})*(?:\.[0-9]+)?)(\s*\(as of ([^)]*)\))?/i
+
+export function filedCoverPrice(md: string | null | undefined): { price: number; asOf: string } | null {
+  if (!md) return null
+  const match = COVER_PRICE.exec(md)
+  if (!match || match.index > 8000) return null
+  const price = Number(match[2].replace(/,/g, ''))
+  if (!Number.isFinite(price) || price <= 0) return null
+  const asOf = (match[4] || '').trim()
+  return { price, asOf }
+}
+
+export function reportDay(raw: string | null | undefined): string {
+  const text = (raw || '').trim()
+  const iso = text.slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return text
+  const [year, month, day] = iso.split('-').map(Number)
+  const names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+  return `${names[month - 1]} ${day}, ${year}`
+}
+
+type Capital = {
+  market_cap?: number | null
+  enterprise_value?: number | null
+  ev_ebitda?: number | null
+}
+
+/** Market cap and enterprise value at the report price. Net debt stays put. */
+export function capitalAtReportPrice<T extends Capital>(
+  km: T,
+  livePrice: number | null | undefined,
+  reportPrice: number | null | undefined,
+): T {
+  const live = Number(livePrice)
+  const filed = Number(reportPrice)
+  if (!Number.isFinite(live) || !Number.isFinite(filed) || live <= 0 || filed <= 0) return km
+  if (Math.abs(filed - live) / live < 0.0005) return km
+  const mcap = km.market_cap == null ? null : Number(km.market_cap) * (filed / live)
+  let ev = km.enterprise_value == null ? null : Number(km.enterprise_value)
+  if (mcap != null && km.market_cap != null && ev != null) {
+    ev = ev - Number(km.market_cap) + mcap
+  }
+  let multiple = km.ev_ebitda == null ? null : Number(km.ev_ebitda)
+  if (ev != null && multiple != null && km.enterprise_value != null && multiple > 0) {
+    const ebitda = Number(km.enterprise_value) / multiple
+    if (ebitda > 0) multiple = ev / ebitda
+  }
+  return {
+    ...km,
+    market_cap: mcap,
+    enterprise_value: ev,
+    ev_ebitda: multiple,
+  }
+}
 
 function money(n: number): string {
   const shown = n.toLocaleString('en-US', {

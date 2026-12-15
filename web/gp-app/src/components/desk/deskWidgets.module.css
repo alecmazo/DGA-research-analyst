@@ -1003,6 +1003,16 @@
   font-weight: 700;
 }
 
+.modalMetrics em {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 600;
+  text-transform: none;
+  color: var(--text-tertiary);
+}
+
 .modalBody {
   flex: 1;
   overflow: auto;

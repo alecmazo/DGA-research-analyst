@@ -183,6 +183,7 @@ export type Dashboard = {
     periods?: number
     period_end?: string
     revenue?: number | null
+    ebitda?: number | null
     net_income?: number | null
     free_cash_flow?: number | null
     eps?: number | null

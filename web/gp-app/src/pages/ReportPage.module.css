@@ -441,6 +441,17 @@
   font-weight: 700;
 }
 
+.metricDate {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text-tertiary, #64748b);
+}
+
 .body {
   flex: 1;
   min-height: 0;
