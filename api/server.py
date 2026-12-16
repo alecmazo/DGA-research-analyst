@@ -9271,7 +9271,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui876-20261215-investor-letter"
+WEB_BUILD_VERSION = "ui877-20261215-planning-cards"
 
 
 @app.get("/api/build")

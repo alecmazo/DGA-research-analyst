@@ -859,48 +859,6 @@ export function LpPlanning() {
         <Spinner label="Loading snapshot…" />
       ) : (
         <>
-          <div className={styles.kpis}>
-            <div className={styles.kpi}>
-              <div className={styles.kpiLabel}>Net worth</div>
-              <div className={styles.kpiVal}>{fmtUsd(totals.net_worth)}</div>
-              <div className={styles.kpiHint}>
-                Assets {fmtUsd(totals.total_assets)} − debt{' '}
-                {fmtUsd(totals.total_liabilities)}
-              </div>
-            </div>
-            <div className={styles.kpi}>
-              <div className={styles.kpiLabel}>Investable</div>
-              <div className={styles.kpiVal}>{fmtUsd(totals.investable)}</div>
-              <div className={styles.kpiHint}>Checked lines — DGA-relevant book</div>
-            </div>
-            <div className={styles.kpi}>
-              <div className={styles.kpiLabel}>Required P&amp;L</div>
-              <div className={styles.kpiVal}>{fmtUsd(totals.required_generation)}</div>
-              <div className={styles.kpiHint}>
-                Expenses {fmtUsd(totals.annual_expenses)} − other income{' '}
-                {fmtUsd(totals.other_income)}
-              </div>
-            </div>
-            <div className={styles.kpi}>
-              <div className={styles.kpiLabel}>Taxable P&amp;L</div>
-              <div className={styles.kpiVal}>{fmtUsd(totals.pnl_actual)}</div>
-              <div className={styles.kpiHint}>
-                YTD performance (unrealized) {fmtUsd(totals.ytd_performance)}
-              </div>
-            </div>
-            <div className={styles.kpi}>
-              <div className={styles.kpiLabel}>Gap vs expenses</div>
-              <div
-                className={`${styles.kpiVal} ${totals.surplus >= 0 ? styles.pos : styles.neg}`}
-              >
-                {fmtUsdSigned(totals.surplus)}
-              </div>
-              <div className={styles.kpiHint}>
-                Total yield {fmtUsd(totals.total_yield)} vs expenses
-              </div>
-            </div>
-          </div>
-
           <div
             className={`${styles.callout} ${
               totals.covered ? styles.calloutOk : styles.calloutMuted

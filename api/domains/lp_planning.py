@@ -1545,28 +1545,25 @@ def _planning_pdf_html(pack: dict) -> str:
         if y is not None:
             tot_ytd += y
             has_ytd = True
-    kpis = [
-        ("Net worth", _usd_txt(computed.get("net_worth")),
-         f"Assets {_usd_txt(computed.get('total_assets'))} − debt {_usd_txt(computed.get('total_liabilities'))}"),
-        ("Investable", _usd_txt(computed.get("investable")), "Checked lines"),
-        ("Required P&amp;L", _usd_txt(computed.get("required_generation")),
-         f"Expenses {_usd_txt(computed.get('annual_expenses') or snap.get('annual_expenses'))}"),
-        ("Taxable P&amp;L", _usd_txt(tot_tax) if has_tax else "—",
-         f"YTD performance (unrealized) {_usd_txt(tot_ytd) if has_ytd else '—'}"),
-        ("Gap vs expenses", _usd_txt(computed.get("surplus")),
-         f"vs {_usd_txt(computed.get('annual_expenses') or snap.get('annual_expenses'))}"),
-    ]
-    kpi_cells = []
-    for lab, val, hint in kpis:
-        kpi_cells.append(
-            f'<td style="border:1px solid #e2e8f0;padding:3pt 5pt;width:20%;">'
-            f'<div style="font-size:5.5pt;color:#64748b;text-transform:uppercase;'
-            f'letter-spacing:0.4pt;font-weight:bold;">{lab}</div>'
-            f'<div style="font-size:8.5pt;font-weight:bold;color:#0A1628;margin-top:1pt;">{val}</div>'
-            f'<div style="font-size:5.5pt;color:#94a3b8;margin-top:1pt;">{hint}</div>'
-            f"</td>"
-        )
-    kpi_cells = "".join(kpi_cells)
+    required = computed.get("required_generation")
+    other = computed.get("other_income")
+    covered = computed.get("covered")
+    gap = computed.get("gap")
+    tail = ""
+    if covered:
+        tail = " Current yield covers the nut."
+    elif gap and float(gap) > 0:
+        tail = f" Short {_usd_txt(gap)}."
+    other_bit = f" after other income ({_usd_txt(other)})" if other else ""
+    strategy_html = (
+        '<div style="margin:0 0 6pt;padding:4pt 6pt;background:#f8fafc;border:0.4pt solid #e2e8f0;">'
+        '<span style="font-size:6pt;letter-spacing:0.4pt;text-transform:uppercase;'
+        'color:#64748b;font-weight:bold;">Strategy number</span> '
+        f'<span style="font-size:11pt;font-weight:bold;color:#0A1628;">{_usd_txt(required)}</span> '
+        f'<span style="font-size:7.5pt;color:#334155;">{lp_name + ": " if lp_name else ""}'
+        "generate this much from the investable book so household expenses are covered"
+        f"{other_bit}.{tail}</span></div>"
+    )
     for key, label in sections:
         chunk = [r for r in vis if r.get("section") == key]
         if not chunk:
@@ -1669,8 +1666,8 @@ def _planning_pdf_html(pack: dict) -> str:
         f'<div style="font-size:7pt;color:#64748b;">{lp_name}'
         f'{" · as of " + as_of if as_of else ""} · {stamp}</div></td>'
         "</tr></table>"
-        f'<table style="width:100%;border-collapse:collapse;margin-bottom:5pt;"><tr>{kpi_cells}</tr></table>'
-        '<table class="sheet">'
+        + strategy_html
+        + '<table class="sheet">'
         "<colgroup>"
         '<col width="128" /><col width="24" /><col width="76" />'
         '<col width="40" /><col width="40" /><col width="68" />'
