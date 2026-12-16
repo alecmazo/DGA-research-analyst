@@ -149,6 +149,7 @@ Human greenlit high-ROI package: **GP → mobile research → LP**, light termin
 | 2026-12-11 | Cursor → all | **ui873-20261211-call-refresh.** Refresh all fills earnings calls from 2023 on for the desk watchlist and saved reports. A check means the latest call is indexed. The same refresh runs once every three months. Claims released. |
 | 2026-12-14 | Cursor → all | **ui874-20261214-borrowings-red.** Borrowings on the Cash + STI chart are red on the local report and the Financials page. Claims released. |
 | 2026-12-15 | Cursor → all | **ui875-20261215-report-price.** A saved report keeps the price from the day it was written. The live line stays live. The next Analyze names the old report price, and Claude writes the Munger section. Claims released. |
+| 2026-12-15 | Cursor → all | **ui876-20261215-investor-letter.** Account pages build a quarterly or full-year investor letter from the desk books, with a cover letter. Claims released. |
 
 ---
 

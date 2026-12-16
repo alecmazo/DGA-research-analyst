@@ -108,6 +108,8 @@ type DownloadAuthOpts = {
   overwrite?: boolean
   /** After Dropbox has the file, launch it in Excel (or the Dropbox page). */
   openAfter?: boolean
+  /** JSON body. Sends POST instead of GET. */
+  body?: unknown
 }
 
 type DgaWritable = {
@@ -304,8 +306,14 @@ export async function downloadAuth(
 
   const done = trackLoad(path)
   let res: Response
+  const init: RequestInit = { headers }
+  if (opts.body !== undefined) {
+    headers.set('content-type', 'application/json')
+    init.method = 'POST'
+    init.body = JSON.stringify(opts.body)
+  }
   try {
-    res = await fetch(path, { headers })
+    res = await fetch(path, init)
   } catch (err) {
     done('fail', err instanceof Error ? err.message : 'failed')
     throw err

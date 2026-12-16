@@ -9271,7 +9271,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui875-20261215-report-price"
+WEB_BUILD_VERSION = "ui876-20261215-investor-letter"
 
 
 @app.get("/api/build")
@@ -27891,6 +27891,45 @@ def fund_export_excel(request: Request, fund_id: str = None):
         buf,
         media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         headers={'Content-Disposition': f'attachment; filename="{fname}"'},
+    )
+
+
+@app.post("/api/fund/investor-letter")
+def fund_investor_letter(request: Request):
+    """Period letter for one account: the cover note plus the desk books."""
+    _require_fund_token(request)
+    if not _REPORTLAB_OK:
+        raise HTTPException(400, "reportlab not installed on this server")
+    body = _request_json_sync(request) or {}
+    from api.domains.investor_letter import (
+        apply_prices, load_letter_books, period_key, render_investor_letter,
+    )
+    try:
+        period = period_key(str(body.get("period") or ""))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    cover = str(body.get("cover_letter") or "")[:8000]
+    conn = _fund_conn()
+    try:
+        with conn.cursor(cursor_factory=_RealDictCursor) as cur:
+            fid = _resolve_fund_id(cur, body.get("fund_id"))
+            try:
+                books = load_letter_books(cur, fid, period)
+            except LookupError:
+                raise HTTPException(404, "Account not found")
+            symbols = [p["symbol"] for p in books.get("positions") or [] if p.get("symbol")]
+        prices = _fetch_prices(symbols) if symbols else {}
+        books = apply_prices(books, prices)
+    finally:
+        conn.close()
+    pdf = render_investor_letter(books, cover)
+    safe = (books.get("short_name") or "Account").replace("/", "-").replace("\\", "-")
+    label = (books.get("period_label") or period).replace(" ", "_")
+    fname = f"{safe}_Investor_Letter_{label}.pdf"
+    return StreamingResponse(
+        io.BytesIO(pdf),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
     )
 
 

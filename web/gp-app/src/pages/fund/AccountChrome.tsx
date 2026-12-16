@@ -9,6 +9,8 @@ export type BookOption = {
 
 type DownloadKind = 'excel' | 'pdf' | 'word'
 
+export type ReportPeriod = 'Q1' | 'Q2' | 'Q3' | 'Q4' | 'FY'
+
 type Props = {
   backLabel: string
   onBack: () => void
@@ -20,6 +22,8 @@ type Props = {
   onDownload?: (kind: DownloadKind) => void
   /** Formats offered. Word only when the API actually exists. */
   formats?: DownloadKind[]
+  onReportPeriod?: (period: ReportPeriod) => void
+  reportBusy?: boolean
 }
 
 export function AccountChrome({
@@ -32,6 +36,8 @@ export function AccountChrome({
   downloadBusy,
   onDownload,
   formats = ['excel', 'pdf'],
+  onReportPeriod,
+  reportBusy,
 }: Props) {
   const managed = books.filter((b) => b.group === 'Managed')
   const funds = books.filter((b) => b.group === 'LP Funds')
@@ -71,26 +77,50 @@ export function AccountChrome({
         </select>
       )}
       <h2 className={styles.detailTitle}>{title}</h2>
-      {onDownload && formats.length ? (
+      {(onReportPeriod || (onDownload && formats.length)) ? (
         <div className={styles.toolbarRight}>
-          <select
-            className={styles.pull}
-            value=""
-            disabled={downloadBusy}
-            aria-label="Download"
-            onChange={(e) => {
-              const v = e.target.value as DownloadKind
-              e.currentTarget.value = ''
-              if (v) onDownload(v)
-            }}
-          >
-            <option value="" disabled>
-              {downloadBusy ? 'Download…' : 'Download'}
-            </option>
-            {formats.includes('excel') && <option value="excel">Excel</option>}
-            {formats.includes('pdf') && <option value="pdf">PDF</option>}
-            {formats.includes('word') && <option value="word">Word</option>}
-          </select>
+          {onReportPeriod ? (
+            <select
+              className={styles.pull}
+              value=""
+              disabled={reportBusy}
+              aria-label="Financial Reports"
+              onChange={(e) => {
+                const v = e.target.value as ReportPeriod
+                e.currentTarget.value = ''
+                if (v) onReportPeriod(v)
+              }}
+            >
+              <option value="" disabled>
+                {reportBusy ? 'Financial Reports…' : 'Financial Reports'}
+              </option>
+              <option value="Q1">Q1</option>
+              <option value="Q2">Q2</option>
+              <option value="Q3">Q3</option>
+              <option value="Q4">Q4</option>
+              <option value="FY">Full Year</option>
+            </select>
+          ) : null}
+          {onDownload && formats.length ? (
+            <select
+              className={styles.pull}
+              value=""
+              disabled={downloadBusy}
+              aria-label="Download"
+              onChange={(e) => {
+                const v = e.target.value as DownloadKind
+                e.currentTarget.value = ''
+                if (v) onDownload(v)
+              }}
+            >
+              <option value="" disabled>
+                {downloadBusy ? 'Download…' : 'Download'}
+              </option>
+              {formats.includes('excel') && <option value="excel">Excel</option>}
+              {formats.includes('pdf') && <option value="pdf">PDF</option>}
+              {formats.includes('word') && <option value="word">Word</option>}
+            </select>
+          ) : null}
         </div>
       ) : null}
     </div>

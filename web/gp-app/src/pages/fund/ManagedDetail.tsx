@@ -4,7 +4,8 @@ import { Button } from '@/components/ui/Button'
 import { Empty, Spinner } from '@/components/ui/Empty'
 import { api, downloadAuth } from '@/lib/api'
 import { fmtPct, fmtUsd, pctClass } from '@/lib/format'
-import { AccountChrome, type BookOption } from './AccountChrome'
+import { AccountChrome, type BookOption, type ReportPeriod } from './AccountChrome'
+import { InvestorLetterPanel } from './InvestorLetterPanel'
 import { portfolioYtdPath } from './positionDay'
 import { FundPositionsTable } from './FundPositionsTable'
 import { RebalanceCard } from './RebalanceCard'
@@ -162,6 +163,7 @@ export function ManagedDetail({ fundId, detail, onBack, books, onSelectBook }: P
   const [loading, setLoading] = useState(true)
   const [err, setErr] = useState<string | null>(null)
   const [exportBusy, setExportBusy] = useState(false)
+  const [reportPeriod, setReportPeriod] = useState<ReportPeriod | ''>('')
   const [balFile, setBalFile] = useState<File | null>(null)
   const [posFile, setPosFile] = useState<File | null>(null)
   const [actFile, setActFile] = useState<File | null>(null)
@@ -482,6 +484,7 @@ export function ManagedDetail({ fundId, detail, onBack, books, onSelectBook }: P
           if (kind === 'excel' || kind === 'pdf') void doExport(kind)
         }}
         formats={['excel', 'pdf']}
+        onReportPeriod={setReportPeriod}
       />
 
       {err && <div className={styles.bannerErr}>{err}</div>}
@@ -565,7 +568,8 @@ export function ManagedDetail({ fundId, detail, onBack, books, onSelectBook }: P
             )}
           </div>
 
-          {/* Monthly YTD — chart or table */}
+          <div className={styles.halfRow}>
+          {/* Monthly YTD — chart or table. Half the row, beside the letter. */}
           <Panel
             title="Monthly Performance YTD"
             collapsible
@@ -672,6 +676,14 @@ export function ManagedDetail({ fundId, detail, onBack, books, onSelectBook }: P
               </div>
             )}
           </Panel>
+          <InvestorLetterPanel
+            fundId={fundId}
+            shortName={detail.short_name}
+            accountName={detail.fund_name || detail.short_name}
+            period={reportPeriod}
+            onPeriod={setReportPeriod}
+          />
+          </div>
 
           {/* All-time performance */}
           <Panel

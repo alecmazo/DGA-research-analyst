@@ -3,7 +3,8 @@ import { Panel } from '@/components/ui/Panel'
 import { Empty, Spinner } from '@/components/ui/Empty'
 import { api, downloadAuth } from '@/lib/api'
 import { fmtUsd, pctClass } from '@/lib/format'
-import { AccountChrome, type BookOption } from './AccountChrome'
+import { AccountChrome, type BookOption, type ReportPeriod } from './AccountChrome'
+import { InvestorLetterPanel } from './InvestorLetterPanel'
 import { FundPositionsTable } from './FundPositionsTable'
 import { RebalanceCard } from './RebalanceCard'
 import type { FundDetail, FundPosition, Waterfall } from './types'
@@ -23,6 +24,7 @@ export function LpDetail({ fundId, detail, onBack, books, onSelectBook }: Props)
   const [loading, setLoading] = useState(true)
   const [err, setErr] = useState<string | null>(null)
   const [exportBusy, setExportBusy] = useState(false)
+  const [reportPeriod, setReportPeriod] = useState<ReportPeriod | ''>('')
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -90,6 +92,7 @@ export function LpDetail({ fundId, detail, onBack, books, onSelectBook }: Props)
           if (kind === 'excel' || kind === 'pdf') void doExport(kind)
         }}
         formats={['excel', 'pdf']}
+        onReportPeriod={setReportPeriod}
       />
 
       {err && <div className={styles.bannerErr}>{err}</div>}
@@ -97,6 +100,15 @@ export function LpDetail({ fundId, detail, onBack, books, onSelectBook }: Props)
         <Spinner label="Loading LP fund…" />
       ) : (
         <>
+          <div className={styles.halfRow}>
+            <InvestorLetterPanel
+              fundId={fundId}
+              shortName={detail.short_name}
+              accountName={detail.fund_name || detail.short_name}
+              period={reportPeriod}
+              onPeriod={setReportPeriod}
+            />
+          </div>
           <Panel title="Fund Overview" badge={(detail.status || 'open').toUpperCase()}>
             <div className={styles.overviewGrid}>
               <div>
