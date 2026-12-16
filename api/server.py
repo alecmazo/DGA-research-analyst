@@ -1370,7 +1370,7 @@ def _parse_captable(content: bytes, filename: str) -> tuple:
 
 from fastapi import FastAPI, HTTPException, BackgroundTasks, UploadFile, File, Form, Request, Body
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, RedirectResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, RedirectResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -9271,7 +9271,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui877-20261215-planning-cards"
+WEB_BUILD_VERSION = "ui878-20261215-generate-report"
 
 
 @app.get("/api/build")

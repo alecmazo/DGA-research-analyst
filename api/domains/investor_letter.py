@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 PERIODS = {
     "Q1": (1, 3, "Q1"),
     "Q2": (4, 6, "Q2"),
+    "H1": (1, 6, "Semi-annual"),
     "Q3": (7, 9, "Q3"),
     "Q4": (10, 12, "Q4"),
     "FY": (1, 12, "Full Year"),
@@ -25,11 +26,13 @@ _ACTIVITY_CAP = 28
 
 
 def period_key(raw: str) -> str:
-    key = (raw or "").strip().upper().replace(" ", "")
+    key = (raw or "").strip().upper().replace(" ", "").replace("-", "")
     if key in ("FULL", "FULLYEAR", "YEAR", "YTD"):
         return "FY"
+    if key in ("H1", "1H", "SEMI", "SEMIANNUAL", "SA"):
+        return "H1"
     if key not in PERIODS:
-        raise ValueError("period must be Q1, Q2, Q3, Q4, or FY")
+        raise ValueError("period must be Q1, Q2, Q3, Q4, H1, or FY")
     return key
 
 

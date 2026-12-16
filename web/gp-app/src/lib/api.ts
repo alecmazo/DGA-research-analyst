@@ -330,13 +330,24 @@ export async function downloadAuth(
     throw new ApiError(401, 'Unauthorized')
   }
   if (!res.ok) {
-    done('fail', `Download failed (${res.status})`)
+    let detail = `Download failed (${res.status})`
+    try {
+      const text = (await res.text()).trim()
+      if (text.startsWith('{') && text.length < 500) {
+        const body = JSON.parse(text) as { detail?: unknown; error?: unknown }
+        const msg = body.detail ?? body.error
+        if (typeof msg === 'string' && msg.trim()) detail = msg.trim()
+      }
+    } catch {
+      /* the status line is enough */
+    }
+    done('fail', detail)
     try {
       helper?.close()
     } catch {
       /* */
     }
-    throw new ApiError(res.status, `Download failed (${res.status})`)
+    throw new ApiError(res.status, detail)
   }
   let blob: Blob
   try {

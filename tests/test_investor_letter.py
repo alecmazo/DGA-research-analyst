@@ -53,6 +53,46 @@ def test_period_books_tie_and_the_letter_is_on_the_page():
     assert "Fidelity" in text
 
 
+def test_semi_annual_is_the_first_half():
+    from api.domains.investor_letter import period_key, render_investor_letter, slice_months
+    assert period_key("semi-annual") == "H1"
+    monthly = [
+        {"label": "Jan", "month": 1, "return_pct": 1.0, "beg_balance": 100, "end_balance": 101,
+         "perf_detail": {"deposits": 0, "withdrawals": 0}},
+        {"label": "Jun", "month": 6, "return_pct": 2.0, "beg_balance": 101, "end_balance": 103.02,
+         "perf_detail": {"deposits": 0, "withdrawals": 0}},
+        {"label": "Jul", "month": 7, "return_pct": -1.0, "beg_balance": 103.02, "end_balance": 102,
+         "perf_detail": {"deposits": 0, "withdrawals": 0}},
+    ]
+    half = slice_months(monthly, "H1")
+    assert [m["label"] for m in half] == ["Jan", "Jun"]
+    books = {
+        "name": "Anat Defensive",
+        "short_name": "ANAT-DEF",
+        "fund_type": "managed_account",
+        "period": "H1",
+        "period_label": "Semi-annual 2026",
+        "months": half,
+        "reconcile": None,
+        "tax": {},
+        "activity": [],
+        "positions": [],
+        "flows": [],
+        "lps": [],
+        "prepared": "December 15, 2026",
+    }
+    text = render_investor_letter(books, "").decode("latin1", "replace")
+    assert "Semi-annual 2026" in text
+
+
+def test_the_letter_route_can_stream_the_pdf():
+    src = (ROOT / "api/server.py").read_text()
+    head, fn = src.split("def fund_investor_letter", 1)
+    fn = fn.split("\ndef ", 1)[0]
+    assert "StreamingResponse" in head
+    assert "return StreamingResponse(" in fn
+
+
 def test_the_menu_and_the_half_card_are_on_the_account_page():
     page = (ROOT / "web/gp-app/src/pages/fund/ManagedDetail.tsx").read_text()
     lp = (ROOT / "web/gp-app/src/pages/fund/LpDetail.tsx").read_text()
@@ -63,6 +103,10 @@ def test_the_menu_and_the_half_card_are_on_the_account_page():
     assert "onReportPeriod" in page
     assert "onReportPeriod" in lp
     assert "Financial Reports" in chrome
-    assert 'value="FY"' in chrome
+    assert 'value="H1"' in chrome
+    assert "Semi-annual" in chrome
+    panel = (ROOT / "web/gp-app/src/pages/fund/InvestorLetterPanel.tsx").read_text()
+    assert "Generate Report" in panel
+    assert "Semi-annual" in panel
     server = (ROOT / "api/server.py").read_text()
     assert '/api/fund/investor-letter' in server

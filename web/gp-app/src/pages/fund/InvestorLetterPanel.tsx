@@ -8,6 +8,7 @@ import styles from './fund.module.css'
 const LABELS: Record<ReportPeriod, string> = {
   Q1: 'Q1',
   Q2: 'Q2',
+  H1: 'Semi-annual',
   Q3: 'Q3',
   Q4: 'Q4',
   FY: 'Full Year',
@@ -73,6 +74,7 @@ export function InvestorLetterPanel({
           </option>
           <option value="Q1">Q1</option>
           <option value="Q2">Q2</option>
+          <option value="H1">Semi-annual</option>
           <option value="Q3">Q3</option>
           <option value="Q4">Q4</option>
           <option value="FY">Full Year</option>
@@ -92,7 +94,7 @@ export function InvestorLetterPanel({
       />
       <div className={styles.letterActions}>
         <Button size="sm" disabled={!period || busy} onClick={() => void build()}>
-          {busy ? 'Building…' : 'Build PDF'}
+          {busy ? 'Generating…' : 'Generate Report'}
         </Button>
       </div>
       <p className={styles.letterHint}>

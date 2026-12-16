@@ -9,7 +9,7 @@ export type BookOption = {
 
 type DownloadKind = 'excel' | 'pdf' | 'word'
 
-export type ReportPeriod = 'Q1' | 'Q2' | 'Q3' | 'Q4' | 'FY'
+export type ReportPeriod = 'Q1' | 'Q2' | 'H1' | 'Q3' | 'Q4' | 'FY'
 
 type Props = {
   backLabel: string
@@ -96,6 +96,7 @@ export function AccountChrome({
               </option>
               <option value="Q1">Q1</option>
               <option value="Q2">Q2</option>
+              <option value="H1">Semi-annual</option>
               <option value="Q3">Q3</option>
               <option value="Q4">Q4</option>
               <option value="FY">Full Year</option>
