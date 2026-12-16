@@ -8,6 +8,7 @@ sale cost basis is not in that feed.
 from __future__ import annotations
 
 import calendar
+import re
 from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -23,6 +24,11 @@ PERIODS = {
 
 _LOGO = Path(__file__).resolve().parents[2] / "branding" / "dga_logo.png"
 _ACTIVITY_CAP = 28
+_CASH = {
+    "SPAXX", "FDRXX", "SPRXX", "FZFXX", "FZDXX", "FDLXX", "VMFXX",
+    "CASH", "USD", "FCASH",
+}
+_THESIS_FLOOR = 2.0
 
 
 def period_key(raw: str) -> str:
@@ -134,6 +140,171 @@ def reconcile(months: list) -> dict | None:
         "return_pct": (prod - 1.0) * 100.0,
         "months": [_month_num(r) for r in months],
     }
+
+
+def _plain(text: str) -> str:
+    text = re.sub(r"\[\[[0-9]+\]\]\([^)]*\)", "", text or "")
+    text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"https?://\S+", "", text)
+    text = re.sub(r"[*_`#>]+", "", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    if text.startswith('"') and not text.endswith('"'):
+        text = text[1:].strip()
+    return text
+
+
+def _block_after(md: str, label: str) -> str:
+    """Prose under a bold label, including text on the label's own line."""
+    lines = (md or "").splitlines()
+    pat = re.compile(label, re.I)
+    body = []
+    started = False
+    for line in lines:
+        if not started:
+            if not pat.search(line):
+                continue
+            started = True
+            rest = pat.split(line, maxsplit=1)[-1]
+            rest = re.sub(r"^[\s:*—\-]+", "", rest)
+            rest = rest.replace("*", "").strip()
+            if rest:
+                body.append(rest)
+            continue
+        if re.match(r"^\s{0,3}#{1,4}\s+\S", line):
+            break
+        if re.match(r"^\s*\*\*[^*].{6,}\*\*:?\s*$", line):
+            break
+        s = line.strip()
+        if not s or s.startswith("|") or set(s) <= set("-| :"):
+            continue
+        body.append(s)
+        if sum(len(x) for x in body) >= 900:
+            break
+    return _plain(" ".join(body))[:700]
+
+
+def _thesis_from_report(md: str) -> str:
+    """The short recap of why the note owns the name."""
+    if not md:
+        return ""
+    for label in (
+        r"30-second pitch",
+        r"our view in one paragraph",
+        r"why we (?:rate|own|hold|buy)",
+        r"investment thesis",
+        r"bull case",
+    ):
+        got = _block_after(md, label)
+        if len(got) >= 40:
+            return got
+    paras = []
+    for line in md.splitlines():
+        s = line.strip()
+        if not s or s.startswith("#") or s.startswith("|") or s.startswith(">"):
+            if paras:
+                break
+            continue
+        if re.match(r"^(DATE|TICKER|ENTITY|CURRENT_PRICE|MARKET_CAP)\b", s, re.I):
+            continue
+        paras.append(s)
+        if sum(len(x) for x in paras) >= 700:
+            break
+    return _plain(" ".join(paras))[:700]
+
+
+def _is_cash(row: dict) -> bool:
+    sym = (row.get("symbol") or "").upper().rstrip("*")
+    if sym in _CASH:
+        return True
+    return (row.get("asset_class") or "").lower() == "cash"
+
+
+def _position_base(row: dict) -> float:
+    mv = _num(row.get("mv"))
+    if mv is not None and mv > 0:
+        return mv
+    cost = _num(row.get("cost"))
+    if cost is not None and cost > 0:
+        return cost
+    return 0.0
+
+
+def material_holds(positions: list) -> list:
+    """Names that are at least 2% of the account. Cash is in the denominator only."""
+    rows = list(positions or [])
+    total = sum(_position_base(p) for p in rows)
+    if total <= 0:
+        return []
+    out = []
+    for p in rows:
+        if _is_cash(p):
+            continue
+        weight = _position_base(p) / total * 100.0
+        if weight + 1e-9 < _THESIS_FLOOR:
+            continue
+        item = dict(p)
+        item["weight_pct"] = weight
+        out.append(item)
+    out.sort(key=lambda p: p["weight_pct"], reverse=True)
+    return out
+
+
+def _upside_line(row: dict) -> str:
+    """Saved target against the live price on this report."""
+    price = _num(row.get("price"))
+    target = _num(row.get("price_target"))
+    source = "Grok"
+    stored = _num(row.get("upside_pct"))
+    if target is None:
+        target = _num(row.get("claude_price_target"))
+        stored = _num(row.get("claude_upside_pct"))
+        source = "Claude"
+    upside = None
+    if target is not None and price and price > 0:
+        upside = (target - price) / price * 100.0
+    elif stored is not None:
+        upside = stored
+    if target is None and upside is None:
+        return "Upside is not on a saved report."
+    if target is not None and upside is not None:
+        return f"{source} target {_money(target)}, {upside:+.1f}% upside."
+    if upside is not None:
+        return f"{upside:+.1f}% upside."
+    return f"{source} target {_money(target)}."
+
+
+def _attach_reports(cur, positions: list) -> None:
+    symbols = [(p.get("symbol") or "").upper() for p in positions if p.get("symbol")]
+    if not symbols:
+        return
+    rows = _rows(
+        cur,
+        """
+        SELECT DISTINCT ON (upper(ticker))
+               ticker, report_md, report_md_claude,
+               price_target, upside_pct, claude_price_target, claude_upside_pct
+          FROM analyst_reports
+         WHERE upper(ticker) = ANY(%s)
+         ORDER BY upper(ticker),
+                  CASE WHEN archived IS NOT TRUE THEN 0 ELSE 1 END,
+                  generated_at DESC NULLS LAST
+        """,
+        (symbols,),
+    )
+    by = {}
+    for r in rows or []:
+        row = dict(r) if not isinstance(r, dict) else r
+        by[(row.get("ticker") or "").upper()] = row
+    for p in positions:
+        rep = by.get((p.get("symbol") or "").upper()) or {}
+        thesis = _thesis_from_report(rep.get("report_md") or "")
+        if not thesis:
+            thesis = _thesis_from_report(rep.get("report_md_claude") or "")
+        p["thesis"] = thesis
+        p["price_target"] = _num(rep.get("price_target"))
+        p["upside_pct"] = _num(rep.get("upside_pct"))
+        p["claude_price_target"] = _num(rep.get("claude_price_target"))
+        p["claude_upside_pct"] = _num(rep.get("claude_upside_pct"))
 
 
 def _xml(text: str) -> str:
@@ -290,7 +461,7 @@ def load_letter_books(cur, fund_id: str, period: str, prices: dict | None = None
 
     cur.execute(
         """
-        SELECT s.symbol, s.name AS sec_name,
+        SELECT s.symbol, s.name AS sec_name, s.asset_class,
                SUM(tl.quantity) AS qty,
                SUM(tl.quantity * tl.cost_basis_per_unit)
                  / NULLIF(SUM(tl.quantity), 0) AS avg_cost,
@@ -298,7 +469,7 @@ def load_letter_books(cur, fund_id: str, period: str, prices: dict | None = None
           FROM tax_lots tl
           JOIN securities s ON s.id = tl.security_id
          WHERE tl.fund_id = %s AND tl.closed_at IS NULL
-         GROUP BY s.symbol, s.name
+         GROUP BY s.symbol, s.name, s.asset_class
          ORDER BY SUM(tl.quantity * tl.cost_basis_per_unit) DESC NULLS LAST
         """,
         (fund_id,),
@@ -314,6 +485,7 @@ def load_letter_books(cur, fund_id: str, period: str, prices: dict | None = None
         positions.append({
             "symbol": sym,
             "name": row.get("sec_name") or "",
+            "asset_class": row.get("asset_class") or "",
             "qty": qty,
             "avg_cost": _num(row.get("avg_cost")),
             "cost": cost,
@@ -321,6 +493,7 @@ def load_letter_books(cur, fund_id: str, period: str, prices: dict | None = None
             "mv": mv,
             "pl": (mv - cost) if mv is not None and cost is not None else None,
         })
+    _attach_reports(cur, positions)
 
     flows = []
     for f in result.get("flows") or []:
@@ -552,7 +725,7 @@ def render_investor_letter(books: dict, cover_letter: str = "") -> bytes:
     else:
         alpha = books.get("alpha_pct")
         metrics = [[
-            "Beginning value", "Ending value", "Period return", "S&amp;P 500", "Alpha",
+            "Beginning value", "Ending value", "Period return", "S&P 500", "Alpha",
         ], [
             _money(rec["begin"]), _money(rec["end"]), _pct(rec["return_pct"]),
             _pct(books.get("spy_return_pct")), _pct(alpha),
@@ -591,7 +764,7 @@ def render_investor_letter(books: dict, cover_letter: str = "") -> bytes:
         story.append(table(rows, [4.6 * inch, 2.5 * inch]))
         story.append(Paragraph(tie + " Ending value is the book for the last month in this period.", note))
 
-        month_rows = [["Month", "Begin", "End", "Return", "S&amp;P 500 YTD"]]
+        month_rows = [["Month", "Begin", "End", "Return", "S&P 500 YTD"]]
         for m in books.get("months") or []:
             month_rows.append([
                 str(m.get("label") or m.get("month") or ""),
@@ -602,6 +775,47 @@ def render_investor_letter(books: dict, cover_letter: str = "") -> bytes:
             ])
         story.append(Paragraph("Monthly book", h))
         story.append(table(month_rows, [1.1 * inch, 1.5 * inch, 1.5 * inch, 1.5 * inch, 1.5 * inch]))
+
+    positions = books.get("positions") or []
+    if positions:
+        story.append(Paragraph("Holdings", h))
+        story.append(Paragraph(
+            f"Open lots marked with the live price on { _xml(books.get('prepared') or 'the report date') }. "
+            "This is not a freeze of the book at the period end.",
+            note,
+        ))
+        pos_rows = [["Symbol", "Name", "Qty", "Avg cost", "Price", "Market value", "Unrealized"]]
+        for p in positions:
+            pos_rows.append([
+                p.get("symbol") or "",
+                (p.get("name") or "")[:22],
+                f"{p.get('qty') or 0:,.2f}",
+                _money(p.get("avg_cost")),
+                _money(p.get("price")),
+                _money(p.get("mv")),
+                _money(p.get("pl")),
+            ])
+        story.append(table(
+            pos_rows,
+            [0.7 * inch, 1.7 * inch, 0.8 * inch, 0.9 * inch, 0.9 * inch, 1.15 * inch, 0.95 * inch],
+        ))
+
+    holds = material_holds(positions)
+    if holds:
+        story.append(Paragraph("Why we hold these", h))
+        story.append(Paragraph(
+            "Each name is at least 2% of this account. The recap is the saved research note. "
+            "Upside is that note's target against the live price on this report.",
+            note,
+        ))
+        for p in holds:
+            sym = p.get("symbol") or ""
+            thesis = (p.get("thesis") or "").strip() or "No saved thesis is on file."
+            story.append(Paragraph(
+                f"<b>{_xml(sym)}</b> is {p['weight_pct']:.1f}% of the book. "
+                f"{_xml(_upside_line(p))} {_xml(thesis)}",
+                letter,
+            ))
 
     tax = books.get("tax") or {}
     story.append(Paragraph("Tax activity", h))
@@ -643,30 +857,6 @@ def render_investor_letter(books: dict, cover_letter: str = "") -> bytes:
                 f"{books['activity_more']} more lines are in the activity book and are not printed here.",
                 note,
             ))
-
-    positions = books.get("positions") or []
-    if positions:
-        story.append(Paragraph("Holdings", h))
-        story.append(Paragraph(
-            f"Open lots marked with the live price on { _xml(books.get('prepared') or 'the report date') }. "
-            "This is not a freeze of the book at the period end.",
-            note,
-        ))
-        pos_rows = [["Symbol", "Name", "Qty", "Avg cost", "Price", "Market value", "Unrealized"]]
-        for p in positions:
-            pos_rows.append([
-                p.get("symbol") or "",
-                (p.get("name") or "")[:22],
-                f"{p.get('qty') or 0:,.2f}",
-                _money(p.get("avg_cost")),
-                _money(p.get("price")),
-                _money(p.get("mv")),
-                _money(p.get("pl")),
-            ])
-        story.append(table(
-            pos_rows,
-            [0.7 * inch, 1.7 * inch, 0.8 * inch, 0.9 * inch, 0.9 * inch, 1.15 * inch, 0.95 * inch],
-        ))
 
     flows = books.get("flows") or []
     if flows:

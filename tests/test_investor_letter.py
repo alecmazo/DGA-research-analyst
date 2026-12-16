@@ -51,6 +51,8 @@ def test_period_books_tie_and_the_letter_is_on_the_page():
     assert "DGA CAPITAL" in text
     assert "The identity ties" in text
     assert "Fidelity" in text
+    assert "S&P 500" in text
+    assert "S&amp;P" not in text
 
 
 def test_semi_annual_is_the_first_half():
@@ -83,6 +85,60 @@ def test_semi_annual_is_the_first_half():
     }
     text = render_investor_letter(books, "").decode("latin1", "replace")
     assert "Semi-annual 2026" in text
+
+
+def test_large_holdings_keep_a_thesis_and_the_tax_block_sits_above_cash():
+    from api.domains.investor_letter import _thesis_from_report, render_investor_letter
+    note = """
+**Rating:** BUY | **12-Month Price Target:** $95
+
+### SECTION 1 — INVESTMENT SUMMARY
+
+**Our View in One Paragraph**
+We own it because the franchise still compounds and the multiple is low.
+
+**The 30-Second Pitch:**
+The franchise compounds. That is the reason to own it.[[1]](https://example.com/note)
+
+### SECTION 2 — RECENT DEVELOPMENTS
+- A headline that must stay out of the recap.
+"""
+    assert _thesis_from_report(note).startswith("The franchise compounds.")
+    assert "example.com" not in _thesis_from_report(note)
+    books = {
+        "name": "Anat Defensive",
+        "short_name": "ANAT-DEF",
+        "fund_type": "managed_account",
+        "period": "Q1",
+        "period_label": "Q1 2026",
+        "months": [],
+        "reconcile": None,
+        "tax": {"income": 1, "sell_proceeds": 2, "fees": 0, "tax_withheld": 0, "months": []},
+        "activity": [{"date": "2026-02-01", "type": "DIVIDEND", "symbol": "BIG", "units": 1, "price": 10, "amount": 4}],
+        "positions": [
+            {"symbol": "BIG", "name": "Big Co", "qty": 10, "price": 80, "mv": 800, "cost": 500,
+             "thesis": "The franchise compounds.", "price_target": 100, "upside_pct": 10},
+            {"symbol": "SMALL", "name": "Small Co", "qty": 1, "price": 10, "mv": 10, "cost": 10,
+             "thesis": "Do not print me.", "price_target": 12},
+            {"symbol": "SPAXX", "name": "Cash", "asset_class": "cash", "qty": 190, "price": 1, "mv": 190, "cost": 190},
+        ],
+        "flows": [{"date": "2026-01-15", "action": "Contribution", "symbol": "", "amount": 25}],
+        "lps": [],
+        "prepared": "December 15, 2026",
+    }
+    text = render_investor_letter(books, "").decode("latin1", "replace")
+    hold = text.index("Holdings")
+    why = text.index("Why we hold these")
+    tax = text.index("Tax activity")
+    sales = text.index("Sales, dividends, and fees")
+    cash = text.index("External cash")
+    assert hold < why < tax < sales < cash
+    recap = text[why:tax]
+    assert "BIG" in recap
+    assert "The franchise compounds." in recap
+    assert "+25.0% upside" in recap
+    assert "SMALL" not in recap
+    assert "Do not print me." not in text
 
 
 def test_the_letter_route_can_stream_the_pdf():

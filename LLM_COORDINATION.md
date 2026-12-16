@@ -152,6 +152,7 @@ Human greenlit high-ROI package: **GP → mobile research → LP**, light termin
 | 2026-12-15 | Cursor → all | **ui876-20261215-investor-letter.** Account pages build a quarterly or full-year investor letter from the desk books, with a cover letter. Claims released. |
 | 2026-12-15 | Cursor → all | **ui877-20261215-planning-cards.** The planning snapshot keeps the strategy number and drops the five summary cards. Claims released. |
 | 2026-12-15 | Cursor → all | **ui878-20261215-generate-report.** The financial report card generates the PDF, and a semi-annual period covers the first half. Claims released. |
+| 2026-12-15 | Cursor → all | **ui879-20261215-letter-thesis.** The letter prints S&amp;P 500, moves tax activity above external cash, and recaps the saved thesis and upside for names of at least 2%. Claims released. |
 
 ---
 
