@@ -254,11 +254,13 @@ function triggerNamedDownload(blob: Blob, name: string) {
   URL.revokeObjectURL(url)
 }
 
+export type DownloadResult = { name: string; webUrl: string }
+
 export async function downloadAuth(
   path: string,
   fallbackName = 'download',
   opts: DownloadAuthOpts = {},
-) {
+): Promise<DownloadResult> {
   const headers = new Headers()
   const token = getToken()
   if (token) headers.set('x-auth-v2-token', token)
@@ -404,7 +406,7 @@ export async function downloadAuth(
     // (Mac warns "format and extension of 'file' don't match"). Save the
     // workbook under its real name instead.
     if (!ofeOk) triggerNamedDownload(blob, name)
-    return
+    return { name, webUrl }
   }
 
   try {
@@ -413,7 +415,7 @@ export async function downloadAuth(
     /* */
   }
 
-  if (destHandle) return
+  if (destHandle) return { name, webUrl }
 
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -423,6 +425,7 @@ export async function downloadAuth(
   a.click()
   a.remove()
   URL.revokeObjectURL(url)
+  return { name, webUrl }
 }
 
 export type Quote = {

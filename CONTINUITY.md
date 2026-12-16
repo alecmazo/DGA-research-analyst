@@ -456,6 +456,7 @@ same repo is worked on the Mac mini at home, a laptop, and Railway deploys.
 | **Planning cards** | **`ui877-20261215-planning-cards`** | The planning snapshot drops the net worth, investable, required P&amp;L, taxable P&amp;L, and gap cards. The strategy number stays. |
 | **Generate report** | **`ui878-20261215-generate-report`** | The financial report card builds the PDF. Semi-annual covers Q1 and Q2. |
 | **Letter thesis** | **`ui879-20261215-letter-thesis`** | The letter prints S&amp;P 500. Tax activity sits above external cash. Names of at least 2% carry the saved thesis and the upside. |
+| **Saved reports** | **`ui880-20261215-saved-reports`** | Generate Report keeps the letter on the card and writes an editable Word file to Dropbox → Financial Report. |
 | **Railway Pro** | (hosting, no build bump) | Workspace is Pro as of 2026-10-22, upgraded from Hobby. Single-process start and malloc trim stay. |
 | **Mobile Markets news** | phone OTA `mobile-ui32-markets-news-20261015` (no WEB_BUILD_VERSION bump) | Earnings and Market Wire moved from Research to Markets. Daily Brief removed from Markets. Market Pulse is GET /api/market/pulse (Yahoo/Google RSS, no LLM), ranked by |day %|. Desktop unchanged. |
 | **Mobile podcasts** | phone OTA `mobile-ui33-podcast-shows-20261026` (no WEB_BUILD_VERSION bump) | The phone player has DGA HiTech and Systems Over Goals Daily. Each episode plays its own file. Daily rows show the episode title. |
@@ -666,4 +667,4 @@ On This Mac, the card under Compare builds a ten-name book from saved local note
 - UI: Saved Reports `vN` / Δ pills; report modal delta banner + thesis timeline; Financials Value Rank spark from `ticker_metric_snapshots`.
 - APIs: `GET /api/report/{ticker}/history`, `GET /api/report/{ticker}/version/{id}`.
 
-*Last updated: 2026-12-15 · Agent: Cursor · Built: `ui879-20261215-letter-thesis` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui880-YYYYMMDD-slug`*
+*Last updated: 2026-12-15 · Agent: Cursor · Built: `ui880-20261215-saved-reports` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui881-YYYYMMDD-slug`*

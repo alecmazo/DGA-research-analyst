@@ -546,6 +546,7 @@ def load_letter_books(cur, fund_id: str, period: str, prices: dict | None = None
         "fee_pct": _num(fund.get("mgmt_fee_pct")),
         "carry_pct": _num(fund.get("carry_pct")),
         "hurdle_pct": _num(fund.get("hurdle_pct")),
+        "fund_id": str(fund_id),
         "period": period,
         "period_label": f"{nice} {year}",
         "year": year,
@@ -958,3 +959,335 @@ def _bars(months: list, width: float, height: float, navy, green, red):
         drawing.add(String(x, 3, label, fontName="Times-Roman", fontSize=7, fillColor=navy))
     drawing.add(String(left, height - 10, "Period return by month", fontName="Times-Italic", fontSize=8, fillColor=navy))
     return drawing
+
+
+DROPBOX_FOLDER = "Financial Report"
+
+
+def letter_filename(books: dict) -> str:
+    """ANAT-DEF_Q1_2026_Financial_Report.docx"""
+    short = re.sub(r"[^A-Za-z0-9._-]+", "", str(books.get("short_name") or "Account")).strip("._-")
+    short = short or "Account"
+    period = re.sub(r"[^A-Za-z0-9]+", "", str(books.get("period") or "FY")) or "FY"
+    year = re.sub(r"[^0-9]", "", str(books.get("year") or ""))[:4]
+    tail = f"{period}_{year}" if year else period
+    return f"{short}_{tail}_Financial_Report.docx"
+
+
+def _docx_table(doc, rows: list):
+    if not rows:
+        return
+    width = max(len(r) for r in rows)
+    table = doc.add_table(rows=len(rows), cols=width)
+    table.style = "Table Grid"
+    for i, row in enumerate(rows):
+        for j in range(width):
+            val = row[j] if j < len(row) else ""
+            cell = table.rows[i].cells[j]
+            cell.text = "" if val is None else str(val)
+            if i == 0:
+                for p in cell.paragraphs:
+                    for run in p.runs:
+                        run.bold = True
+
+
+def render_investor_letter_docx(books: dict, cover_letter: str = "") -> bytes:
+    """Editable Word copy of the letter. The cover note is ordinary paragraphs."""
+    import io
+    from docx import Document
+    from docx.shared import Inches, Pt
+
+    doc = Document()
+    normal = doc.styles["Normal"]
+    normal.font.name = "Calibri"
+    normal.font.size = Pt(11)
+    for section in doc.sections:
+        section.left_margin = Inches(0.85)
+        section.right_margin = Inches(0.85)
+        section.top_margin = Inches(0.8)
+        section.bottom_margin = Inches(0.75)
+
+    who = books.get("name") or "Account"
+    short = books.get("short_name") or ""
+    doc.add_heading("DGA Capital", level=0)
+    kind = "Managed account" if books.get("fund_type") == "managed_account" else "Limited partnership"
+    subtitle = f"{books.get('period_label') or ''}  ·  {who}"
+    if short:
+        subtitle += f"  ·  {short}"
+    subtitle += f"  ·  {kind}"
+    doc.add_paragraph(subtitle)
+    if books.get("prepared"):
+        doc.add_paragraph(f"Prepared {books.get('prepared')}")
+
+    doc.add_heading("Letter", level=1)
+    body = (cover_letter or "").strip()
+    if not body:
+        doc.add_paragraph("No cover letter was written for this report.")
+    else:
+        for block in body.replace("\r\n", "\n").split("\n\n"):
+            line = " ".join(part.strip() for part in block.split("\n") if part.strip())
+            if line:
+                doc.add_paragraph(line)
+
+    rec = books.get("reconcile") or None
+    doc.add_heading("Performance", level=1)
+    if not rec:
+        doc.add_paragraph("This period is not in the monthly performance book yet.")
+    else:
+        _docx_table(doc, [
+            ["Beginning value", "Ending value", "Period return", "S&P 500", "Alpha"],
+            [
+                _money(rec.get("begin")), _money(rec.get("end")), _pct(rec.get("return_pct")),
+                _pct(books.get("spy_return_pct")), _pct(books.get("alpha_pct")),
+            ],
+        ])
+        tie = (
+            "The identity ties to the ending value."
+            if rec.get("ties")
+            else f"The identity is off by {_money(rec.get('residual'))}."
+        )
+        doc.add_paragraph(tie)
+        month_rows = [["Month", "Begin", "End", "Return", "S&P 500 YTD"]]
+        for m in books.get("months") or []:
+            month_rows.append([
+                str(m.get("label") or m.get("month") or ""),
+                _money(m.get("beg_balance") if m.get("beg_balance") is not None else m.get("start_value")),
+                _money(m.get("end_balance") if m.get("end_balance") is not None else m.get("end_value")),
+                _pct(m.get("return_pct")),
+                _pct(m.get("spy_ytd_pct")),
+            ])
+        _docx_table(doc, month_rows)
+
+    positions = books.get("positions") or []
+    if positions:
+        doc.add_heading("Holdings", level=1)
+        pos_rows = [["Symbol", "Name", "Qty", "Avg cost", "Price", "Market value", "Unrealized"]]
+        for p in positions:
+            pos_rows.append([
+                p.get("symbol") or "",
+                p.get("name") or "",
+                f"{p.get('qty') or 0:,.2f}",
+                _money(p.get("avg_cost")),
+                _money(p.get("price")),
+                _money(p.get("mv")),
+                _money(p.get("pl")),
+            ])
+        _docx_table(doc, pos_rows)
+
+    holds = material_holds(positions)
+    if holds:
+        doc.add_heading("Why we hold these", level=1)
+        doc.add_paragraph(
+            "Each name is at least 2% of this account. The recap is the saved research note. "
+            "Upside is that note's target against the live price on this report."
+        )
+        for p in holds:
+            sym = p.get("symbol") or ""
+            thesis = (p.get("thesis") or "").strip() or "No saved thesis is on file."
+            doc.add_paragraph(
+                f"{sym} is {p['weight_pct']:.1f}% of the book. {_upside_line(p)} {thesis}"
+            )
+
+    tax = books.get("tax") or {}
+    doc.add_heading("Tax activity", level=1)
+    _docx_table(doc, [
+        ["", "Amount"],
+        ["Income (dividends and interest)", _money(tax.get("income"))],
+        ["Sell proceeds", _money(tax.get("sell_proceeds"))],
+        ["Fees", _money(tax.get("fees"))],
+        ["Tax withheld", _money(tax.get("tax_withheld"))],
+    ])
+
+    activity = books.get("activity") or []
+    if activity:
+        doc.add_heading("Sales, dividends, and fees", level=1)
+        act_rows = [["Date", "Type", "Symbol", "Units", "Price", "Amount"]]
+        for a in activity:
+            act_rows.append([
+                a.get("date") or "",
+                str(a.get("type") or ""),
+                str(a.get("symbol") or ""),
+                f"{a['units']:,.4f}".rstrip("0").rstrip(".") if a.get("units") is not None else "—",
+                _money(a.get("price")) if a.get("price") else "—",
+                _money(a.get("amount")),
+            ])
+        _docx_table(doc, act_rows)
+
+    flows = books.get("flows") or []
+    if flows:
+        doc.add_heading("External cash", level=1)
+        flow_rows = [["Date", "Action", "Symbol", "Amount"]]
+        for f in flows:
+            flow_rows.append([
+                f.get("date") or "",
+                str(f.get("action") or ""),
+                str(f.get("symbol") or ""),
+                _money(f.get("amount")),
+            ])
+        _docx_table(doc, flow_rows)
+
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
+def publish_letter_docx(data: bytes, filename: str) -> dict:
+    """Write the Word file into Dropbox folder Financial Report. Creates the folder."""
+    import tempfile
+    try:
+        import DGA_analyst as analyst
+    except Exception as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"[:200]}
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / filename
+        path.write_bytes(data)
+        result = analyst.push_to_dropbox([path], dest_subfolder=DROPBOX_FOLDER)
+    if isinstance(result, dict):
+        result["folder"] = DROPBOX_FOLDER
+        return result
+    return {"ok": False, "error": "Dropbox returned nothing", "folder": DROPBOX_FOLDER}
+
+
+def delete_dropbox_file(path: str) -> None:
+    if not path:
+        return
+    try:
+        import DGA_analyst as analyst
+        dbx = analyst._dropbox_client()
+        if dbx is None:
+            return
+        dbx.files_delete_v2(path)
+    except Exception as exc:
+        msg = str(exc).lower()
+        if "not_found" in msg or "not found" in msg:
+            return
+        print(f"[investor-letter] dropbox delete: {exc!s:.160}", flush=True)
+
+
+def _ensure_financial_reports(cur) -> None:
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS financial_reports (
+            id TEXT PRIMARY KEY,
+            fund_id TEXT NOT NULL,
+            short_name TEXT,
+            account_name TEXT,
+            period TEXT NOT NULL,
+            year INT NOT NULL,
+            period_label TEXT,
+            cover_letter TEXT,
+            filename TEXT,
+            dropbox_path TEXT,
+            web_url TEXT,
+            docx BYTEA,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+        """
+    )
+    cur.execute(
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS financial_reports_book
+            ON financial_reports (fund_id, period, year)
+        """
+    )
+
+
+def _stamp(value) -> str | None:
+    if value is None:
+        return None
+    if hasattr(value, "isoformat"):
+        text = value.isoformat()
+        return text.replace("+00:00", "Z")
+    return str(value)
+
+
+def upsert_financial_report(cur, books: dict, cover: str, filename: str,
+                            docx: bytes, dropbox_path: str, web_url: str) -> dict:
+    import uuid
+    _ensure_financial_reports(cur)
+    cur.execute(
+        """
+        INSERT INTO financial_reports (
+            id, fund_id, short_name, account_name, period, year, period_label,
+            cover_letter, filename, dropbox_path, web_url, docx
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (fund_id, period, year) DO UPDATE SET
+            short_name = EXCLUDED.short_name,
+            account_name = EXCLUDED.account_name,
+            period_label = EXCLUDED.period_label,
+            cover_letter = EXCLUDED.cover_letter,
+            filename = EXCLUDED.filename,
+            dropbox_path = EXCLUDED.dropbox_path,
+            web_url = EXCLUDED.web_url,
+            docx = EXCLUDED.docx,
+            updated_at = now()
+        RETURNING id, filename, web_url, dropbox_path, period_label, updated_at
+        """,
+        (
+            "fr_" + uuid.uuid4().hex[:16],
+            str(books.get("fund_id") or ""),
+            books.get("short_name") or "",
+            books.get("name") or "",
+            books.get("period") or "",
+            int(books.get("year") or 0),
+            books.get("period_label") or "",
+            cover or "",
+            filename,
+            dropbox_path or "",
+            web_url or "",
+            docx,
+        ),
+    )
+    row = cur.fetchone()
+    out = dict(row) if row and not isinstance(row, dict) else dict(row or {})
+    out["updated_at"] = _stamp(out.get("updated_at"))
+    return out
+
+
+def list_financial_reports(cur, fund_id: str) -> list:
+    _ensure_financial_reports(cur)
+    cur.execute(
+        """
+        SELECT id, short_name, account_name, period, year, period_label,
+               cover_letter, filename, web_url, updated_at
+          FROM financial_reports
+         WHERE fund_id = %s
+         ORDER BY updated_at DESC
+        """,
+        (str(fund_id),),
+    )
+    rows = []
+    for raw in cur.fetchall() or []:
+        row = dict(raw) if not isinstance(raw, dict) else dict(raw)
+        row["updated_at"] = _stamp(row.get("updated_at"))
+        rows.append(row)
+    return rows
+
+
+def delete_financial_report(cur, report_id: str) -> dict | None:
+    _ensure_financial_reports(cur)
+    cur.execute(
+        """
+        DELETE FROM financial_reports
+         WHERE id = %s
+        RETURNING id, filename, dropbox_path
+        """,
+        (report_id,),
+    )
+    row = cur.fetchone()
+    if not row:
+        return None
+    return dict(row) if not isinstance(row, dict) else dict(row)
+
+
+def load_financial_report_docx(cur, report_id: str) -> dict | None:
+    _ensure_financial_reports(cur)
+    cur.execute(
+        "SELECT filename, docx FROM financial_reports WHERE id = %s",
+        (report_id,),
+    )
+    row = cur.fetchone()
+    if not row:
+        return None
+    return dict(row) if not isinstance(row, dict) else dict(row)

@@ -141,6 +141,44 @@ The franchise compounds. That is the reason to own it.[[1]](https://example.com/
     assert "Do not print me." not in text
 
 
+def test_the_word_file_is_named_for_the_account_and_keeps_the_letter():
+    import io
+    import zipfile
+    from api.domains.investor_letter import letter_filename, render_investor_letter_docx
+    books = {
+        "name": "Anat Defensive",
+        "short_name": "ANAT-DEF",
+        "fund_type": "managed_account",
+        "period": "Q1",
+        "year": 2026,
+        "period_label": "Q1 2026",
+        "prepared": "December 15, 2026",
+        "months": [],
+        "reconcile": None,
+        "tax": {},
+        "activity": [],
+        "positions": [
+            {"symbol": "WFC", "name": "Wells Fargo", "qty": 10, "price": 80, "mv": 800,
+             "thesis": "The franchise compounds.", "price_target": 100},
+        ],
+        "flows": [],
+        "lps": [],
+    }
+    assert letter_filename(books) == "ANAT-DEF_Q1_2026_Financial_Report.docx"
+    raw = render_investor_letter_docx(books, "Partners,\n\nThe book was quiet.")
+    assert raw.startswith(b"PK")
+    xml = zipfile.ZipFile(io.BytesIO(raw)).read("word/document.xml").decode("utf-8")
+    assert "The book was quiet." in xml
+    assert "The franchise compounds." in xml
+    assert "+25.0% upside" in xml
+    src = (ROOT / "api/domains/investor_letter.py").read_text()
+    assert 'DROPBOX_FOLDER = "Financial Report"' in src
+    panel = (ROOT / "web/gp-app/src/pages/fund/InvestorLetterPanel.tsx").read_text()
+    assert "Saved reports" in panel
+    assert "openSaved" in panel
+    assert "Financial Report" in panel
+
+
 def test_the_letter_route_can_stream_the_pdf():
     src = (ROOT / "api/server.py").read_text()
     head, fn = src.split("def fund_investor_letter", 1)

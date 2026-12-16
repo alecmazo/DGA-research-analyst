@@ -9271,7 +9271,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui879-20261215-letter-thesis"
+WEB_BUILD_VERSION = "ui880-20261215-saved-reports"
 
 
 @app.get("/api/build")
@@ -27923,13 +27923,108 @@ def fund_investor_letter(request: Request):
     finally:
         conn.close()
     pdf = render_investor_letter(books, cover)
+    from api.domains.investor_letter import (
+        letter_filename, publish_letter_docx, render_investor_letter_docx,
+        upsert_financial_report,
+    )
+    word_name = letter_filename(books)
+    word_url = ""
+    word_err = ""
+    report_id = ""
+    try:
+        docx = render_investor_letter_docx(books, cover)
+        published = publish_letter_docx(docx, word_name)
+        word_url = str(published.get("web_url") or "")
+        if not published.get("ok"):
+            word_err = str(published.get("error") or "Dropbox did not take the Word file")[:240]
+        conn = _fund_conn()
+        try:
+            with conn.cursor(cursor_factory=_RealDictCursor) as cur:
+                saved = upsert_financial_report(
+                    cur, books, cover, word_name, docx,
+                    str(published.get("dest") or ""), word_url,
+                )
+            conn.commit()
+            report_id = str((saved or {}).get("id") or "")
+            if not word_url:
+                word_url = str((saved or {}).get("web_url") or "")
+        finally:
+            conn.close()
+    except Exception as exc:
+        word_err = f"{type(exc).__name__}: {exc}"[:240]
+        print(f"[investor-letter] word save: {word_err}", flush=True)
     safe = (books.get("short_name") or "Account").replace("/", "-").replace("\\", "-")
     label = (books.get("period_label") or period).replace(" ", "_")
     fname = f"{safe}_Investor_Letter_{label}.pdf"
+    headers = {
+        "Content-Disposition": f'attachment; filename="{fname}"',
+        "X-Financial-Report-File": word_name,
+    }
+    def _hdr(value: str) -> str:
+        return value.replace("\n", " ").encode("latin-1", "replace").decode("latin-1")
+
+    if word_url:
+        headers["X-Dropbox-Web-Url"] = _hdr(word_url)
+    if report_id:
+        headers["X-Financial-Report-Id"] = _hdr(report_id)
+    if word_err:
+        headers["X-Financial-Report-Error"] = _hdr(word_err)
+    return StreamingResponse(io.BytesIO(pdf), media_type="application/pdf", headers=headers)
+
+
+@app.get("/api/fund/investor-letters")
+def fund_investor_letters(request: Request, fund_id: str = ""):
+    """Saved financial reports for one account. The Word file is the editable copy."""
+    _require_fund_token(request)
+    from api.domains.investor_letter import list_financial_reports
+    conn = _fund_conn()
+    try:
+        with conn.cursor(cursor_factory=_RealDictCursor) as cur:
+            fid = _resolve_fund_id(cur, fund_id or None)
+            rows = list_financial_reports(cur, fid)
+        conn.commit()
+    finally:
+        conn.close()
+    return {"reports": rows}
+
+
+@app.delete("/api/fund/investor-letters/{report_id}")
+def fund_investor_letter_delete(report_id: str, request: Request):
+    _require_fund_token(request)
+    from api.domains.investor_letter import delete_dropbox_file, delete_financial_report
+    conn = _fund_conn()
+    try:
+        with conn.cursor(cursor_factory=_RealDictCursor) as cur:
+            row = delete_financial_report(cur, report_id)
+        conn.commit()
+    finally:
+        conn.close()
+    if not row:
+        raise HTTPException(404, "Report not found")
+    delete_dropbox_file(str(row.get("dropbox_path") or ""))
+    return {"ok": True, "id": report_id}
+
+
+@app.get("/api/fund/investor-letters/{report_id}/docx")
+def fund_investor_letter_docx(report_id: str, request: Request):
+    """The saved Word file, for when Dropbox is not the window that opens."""
+    _require_fund_token(request)
+    from api.domains.investor_letter import load_financial_report_docx
+    conn = _fund_conn()
+    try:
+        with conn.cursor(cursor_factory=_RealDictCursor) as cur:
+            row = load_financial_report_docx(cur, report_id)
+        conn.commit()
+    finally:
+        conn.close()
+    if not row or not row.get("docx"):
+        raise HTTPException(404, "Report not found")
+    raw = bytes(row["docx"])
+    filename = str(row.get("filename") or "Financial_Report.docx")
     return StreamingResponse(
-        io.BytesIO(pdf),
-        media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+        io.BytesIO(raw),
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 

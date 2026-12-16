@@ -658,6 +658,22 @@
   color: var(--text-primary);
 }
 
+.revPick {
+  border: none;
+  background: transparent;
+  text-align: left;
+  padding: 0;
+  cursor: pointer;
+  color: inherit;
+  min-width: 0;
+}
+
+.revActions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 .revMeta {
   font-size: 11px;
   color: var(--text-tertiary);
