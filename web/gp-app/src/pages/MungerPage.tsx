@@ -4,6 +4,7 @@ import { api } from '@/lib/api'
 import { openReportWindow } from '@/lib/openWindows'
 import page from './page.module.css'
 import styles from './MungerPage.module.css'
+import { COMBS_BUFFETT } from './combsBuffett'
 
 type Rule = { n: number; title: string; apply: string }
 type Holding = { ticker: string; name: string }
@@ -160,6 +161,45 @@ export function MungerPage() {
           )}
         </section>
       )}
+
+      <section className={styles.detail}>
+        <div className={styles.kicker}>{COMBS_BUFFETT.kicker}</div>
+        <h2>{COMBS_BUFFETT.title}</h2>
+        <p className={styles.note}>{COMBS_BUFFETT.note}</p>
+        {COMBS_BUFFETT.sections.map((section) => (
+          <div key={section.heading}>
+            <h3>{section.heading}</h3>
+            <ul className={styles.points}>
+              {section.bullets.map((bullet) => (
+                <li key={bullet.text}>
+                  {bullet.lead ? (
+                    <>
+                      <strong>{bullet.lead}</strong>{' '}
+                    </>
+                  ) : null}
+                  {bullet.text}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+        <h3>{COMBS_BUFFETT.quotesTitle}</h3>
+        <ul className={styles.quotes}>
+          {COMBS_BUFFETT.quotes.map((item) => (
+            <li key={item.quote}>{`"${item.quote}" (${item.note})`}</li>
+          ))}
+        </ul>
+        <h3>{COMBS_BUFFETT.sourcesTitle}</h3>
+        <ul className={styles.sources}>
+          {COMBS_BUFFETT.sources.map((source) => (
+            <li key={source.href}>
+              <a href={source.href} target="_blank" rel="noopener noreferrer">
+                {source.label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   )
 }

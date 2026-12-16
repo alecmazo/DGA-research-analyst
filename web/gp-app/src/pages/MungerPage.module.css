@@ -122,3 +122,39 @@
   padding: 2px 8px;
   font-size: 12px;
 }
+
+.note {
+  margin: 6px 0 0;
+  font-size: 14px;
+  line-height: 1.45;
+  max-width: 68ch;
+  color: var(--text-secondary);
+}
+
+.points,
+.quotes,
+.sources {
+  margin: 4px 0 0;
+  padding-left: 1.15rem;
+  font-size: 14px;
+  line-height: 1.45;
+  max-width: 72ch;
+  color: var(--text-primary);
+}
+
+.points li + li,
+.quotes li + li,
+.sources li + li {
+  margin-top: 8px;
+}
+
+.quotes,
+.sources {
+  list-style: none;
+  padding-left: 0;
+}
+
+.sources a {
+  font-weight: 700;
+  text-decoration: none;
+}
