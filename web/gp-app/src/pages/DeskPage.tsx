@@ -6,6 +6,7 @@ import { StrategistCard } from '@/components/desk/StrategistCard'
 import { SavedReports } from '@/components/desk/SavedReports'
 import { CompanyBrief } from '@/components/desk/CompanyBrief'
 import { DeskBoard } from '@/components/desk/DeskBoard'
+import { IndexDrawdownCard } from '@/components/desk/IndexDrawdownCard'
 import { EarningsCard } from '@/components/desk/EarningsCard'
 import { StockPeek } from '@/components/layout/StockPeek'
 import { MarketWire } from '@/components/desk/MarketWire'
@@ -21,6 +22,7 @@ import {
   type WatchlistResponse,
 } from '@/lib/api'
 import { requestQuoteRefresh, subscribeQuoteRefresh } from '@/lib/quoteRefresh'
+import { kickIndexDrawdownRefresh } from '@/lib/indexDrawdowns'
 import {
   delayAfterWatchlist,
   isFirstDeskLoadToday,
@@ -308,6 +310,7 @@ export function DeskPage() {
     setRefreshing(true)
     const t0 = Date.now()
     try {
+      void kickIndexDrawdownRefresh()
       await Promise.all([loadWatchlist(), loadBrief()])
       requestQuoteRefresh()
       setReportsKey((k) => k + 1)
@@ -919,6 +922,12 @@ export function DeskPage() {
           </li>
         </ul>
       ),
+    },
+    {
+      id: 'drawdowns' as const,
+      title: 'Index drawdown analysis',
+      flush: true,
+      children: <IndexDrawdownCard />,
     },
   ]
 

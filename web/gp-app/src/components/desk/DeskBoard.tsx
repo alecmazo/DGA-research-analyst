@@ -22,6 +22,7 @@ export type CardId =
   | 'movers'
   | 'analyze'
   | 'health'
+  | 'drawdowns'
 
 export type CardLayout = {
   x: number
@@ -64,6 +65,7 @@ const DEFAULT_LAYOUT: DeskLayoutMap = {
   strategist: { x: 891, y: 612, w: 281, h: 380, collapsed: true },
   wire: { x: 0, y: 672, w: 1172, h: 380, collapsed: true },
   health: { x: 0, y: 732, w: 1172, h: 180, collapsed: true },
+  drawdowns: { x: 0, y: 792, w: 1172, h: 528 },
 }
 
 function cloneLayout(map: DeskLayoutMap): DeskLayoutMap {

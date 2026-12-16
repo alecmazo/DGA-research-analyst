@@ -400,6 +400,8 @@ Settings model cards (ui854) each open that provider's usage dashboard. Claude o
 
 A new Analyze (ui853) does not receive the prior note. The model writes from this run's filings, headlines, and price. After the note is saved, the desk appends What changed, which compares only the rating and the 12-month target. Claude Opus 5.5 (`claude-opus-5-5`, $4 / $20 per million tokens, adaptive thinking) is the default for Analyze, the analyst agent, and the portfolio strategist. Grok 4.7 stays the second engine. A Gamma deck is built from the Claude report. Saved Reports shows DGA-G v1 and DGA-C v2 as separate counts. Printed reports say DGA-C in orange and DGA-G in black. Desk cards snap to a 24px grid while they are moved or resized. The Morning Note names its source. A Finance Manager Bot briefing appears there when that note is filed.
 
+The Desk has an Index drawdown analysis card (ui882). It counts how many S&P 500, Nasdaq-100, Dow 30 and Russell 2000 names closed in each band from 0–10% through more than 60% below this year's highest close. Refresh starts a background job. The card keeps the last result while the job runs.
+
 ---
 
 *Keep this file honest. When you ship a new surface, add a subsection here **and** a CONTINUITY.md row. Last expanded: 2026-12-01 · ui846.*

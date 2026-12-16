@@ -16,6 +16,7 @@ dropbox>=11.36.0
 yfinance>=0.2.40
 rapidfuzz>=3.9.0
 beautifulsoup4>=4.12.0
+lxml>=5.0.0  # pandas.read_html Wikipedia constituent tables — index drawdowns
 youtube-transcript-api>=0.6.2
 duckdb>=1.0.0
 psycopg2-binary>=2.9.0

@@ -9271,7 +9271,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui881-20261215-thesis-only"
+WEB_BUILD_VERSION = "ui882-20261216-index-drawdowns"
 
 
 @app.get("/api/build")
@@ -48693,6 +48693,17 @@ try:
     })
 except Exception as _plan_err:
     print(f"[boot] lp-planning domain mount failed: {_plan_err!s:.200}", flush=True)
+
+try:
+    from api.domains import index_drawdowns as _drawdown_domain
+    _drawdown_domain.mount({
+        "app": app,
+        "_kv_get": _kv_get,
+        "_kv_put": _kv_put,
+        "_claims_or_401": _claims_or_401,
+    })
+except Exception as _dd_err:
+    print(f"[boot] index-drawdowns domain mount failed: {_dd_err!s:.200}", flush=True)
 
 
 

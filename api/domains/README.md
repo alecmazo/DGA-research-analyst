@@ -7,6 +7,7 @@
 | Module | Role | Lines (approx) |
 |--------|------|----------------:|
 | `support_tickets.py` | GP support tickets (APIRouter + bag) | ~700 |
+| `index_drawdowns.py` | Desk index drawdown analysis (background job + kv cache) | ~700 |
 | `financials_series.py` | Annual/quarter series + FY de-dupe | ~140 |
 | `financials_api.py` | Mount hook for financials body | ~30 |
 | `_financials_body.py` | SEC store, sync jobs, market quotes cache, company dashboard, ranks, Value Line sheet, price history | ~4,400 |
