@@ -146,11 +146,28 @@ def _plain(text: str) -> str:
     text = re.sub(r"\[\[[0-9]+\]\]\([^)]*\)", "", text or "")
     text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
     text = re.sub(r"https?://\S+", "", text)
-    text = re.sub(r"[*_`#>]+", "", text)
-    text = re.sub(r"\s+", " ", text).strip()
-    if text.startswith('"') and not text.endswith('"'):
-        text = text[1:].strip()
+    text = re.split(r"SECTION\s+\d+\b|RECENT DEVELOPMENTS", text, maxsplit=1, flags=re.I)[0]
+    text = re.sub(r"[*_`#>━─]+", "", text)
+    text = re.sub(r"\s+", " ", text).strip(" \t\"'")
     return text
+
+
+def _ends_thesis(line: str) -> bool:
+    """A rule or the next section. The pitch stops there."""
+    s = (line or "").strip()
+    if not s:
+        return False
+    if re.match(r"^\s{0,3}#{1,4}\s+\S", line):
+        return True
+    if re.match(r"^\s*\*\*[^*].{6,}\*\*:?\s*$", line):
+        return True
+    if re.match(r"^section\s+\d+\b", s, re.I):
+        return True
+    if re.search(r"recent developments", s, re.I):
+        return True
+    if len(s) >= 8 and set(s) <= set("━─—-_=~*| "):
+        return True
+    return False
 
 
 def _block_after(md: str, label: str) -> str:
@@ -167,15 +184,13 @@ def _block_after(md: str, label: str) -> str:
             rest = pat.split(line, maxsplit=1)[-1]
             rest = re.sub(r"^[\s:*—\-]+", "", rest)
             rest = rest.replace("*", "").strip()
-            if rest:
+            if rest and not _ends_thesis(rest):
                 body.append(rest)
             continue
-        if re.match(r"^\s{0,3}#{1,4}\s+\S", line):
-            break
-        if re.match(r"^\s*\*\*[^*].{6,}\*\*:?\s*$", line):
+        if _ends_thesis(line):
             break
         s = line.strip()
-        if not s or s.startswith("|") or set(s) <= set("-| :"):
+        if not s or s.startswith("|"):
             continue
         body.append(s)
         if sum(len(x) for x in body) >= 900:
@@ -200,7 +215,7 @@ def _thesis_from_report(md: str) -> str:
     paras = []
     for line in md.splitlines():
         s = line.strip()
-        if not s or s.startswith("#") or s.startswith("|") or s.startswith(">"):
+        if _ends_thesis(line) or not s or s.startswith("#") or s.startswith("|") or s.startswith(">"):
             if paras:
                 break
             continue

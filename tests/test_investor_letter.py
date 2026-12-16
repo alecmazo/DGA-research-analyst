@@ -105,6 +105,11 @@ The franchise compounds. That is the reason to own it.[[1]](https://example.com/
 """
     assert _thesis_from_report(note).startswith("The franchise compounds.")
     assert "example.com" not in _thesis_from_report(note)
+    spilled = note + "\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nSECTION 2 — RECENT DEVELOPMENTS\n- A headline.\n"
+    clean = _thesis_from_report(spilled)
+    assert "SECTION 2" not in clean
+    assert "RECENT DEVELOPMENTS" not in clean
+    assert "━" not in clean
     books = {
         "name": "Anat Defensive",
         "short_name": "ANAT-DEF",
