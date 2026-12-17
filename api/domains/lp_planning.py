@@ -1603,6 +1603,8 @@ def _planning_pdf_html(pack: dict) -> str:
                 else ""
             )
             est_s = _usd_txt(est) if est is not None else ""
+            pnl_est = "background-color:#FFF1C9;color:#0A1628;font-weight:bold;"
+            pnl_act = "background-color:#FFE08A;color:#0A1628;font-weight:bold;"
             note = _pdf_wrap(r.get("notes") or "", 26)
             lab = _pdf_wrap(r.get("label") or "", 22)
             ytd_html = ytd_s.replace(" (", "<br/>(") if " (" in ytd_s else ytd_s
@@ -1613,8 +1615,8 @@ def _planning_pdf_html(pack: dict) -> str:
                 + _pdf_td(_usd_txt(amt), width=76)
                 + _pdf_td(pct_s, width=40)
                 + _pdf_td(yld_s, width=40)
-                + _pdf_td(est_s, width=68)
-                + _pdf_td(tax_s, width=76)
+                + _pdf_td(est_s, width=68, extra=pnl_est)
+                + _pdf_td(tax_s, width=76, extra=pnl_act)
                 + _pdf_td(note, width=168)
                 + _pdf_td(ytd_html, width=120)
                 + "</tr>"
@@ -1627,8 +1629,10 @@ def _planning_pdf_html(pack: dict) -> str:
         + _pdf_td(_usd_txt(computed.get("net_worth")), width=76, extra="font-weight:bold;")
         + _pdf_td("", width=40)
         + _pdf_td("", width=40)
-        + _pdf_td(_usd_txt(computed.get("pnl_estimate")), width=68, extra="font-weight:bold;")
-        + _pdf_td(_usd_txt(tot_tax) if has_tax else "—", width=76, extra="font-weight:bold;")
+        + _pdf_td(_usd_txt(computed.get("pnl_estimate")), width=68,
+                  extra="font-weight:bold;background-color:#FFF1C9;color:#0A1628;")
+        + _pdf_td(_usd_txt(tot_tax) if has_tax else "—", width=76,
+                  extra="font-weight:bold;background-color:#FFE08A;color:#0A1628;")
         + _pdf_td(tot_note, width=168, extra="font-weight:bold;")
         + _pdf_td(_usd_txt(tot_ytd) if has_ytd else "—", width=120, extra="font-weight:bold;")
         + "</tr>"
@@ -1679,8 +1683,10 @@ def _planning_pdf_html(pack: dict) -> str:
         "<th align='right' style='text-align:right;width:76pt;'>Amount</th>"
         "<th align='right' style='text-align:right;width:40pt;'>% Tot</th>"
         "<th align='right' style='text-align:right;width:40pt;'>Yld %</th>"
-        "<th align='right' style='text-align:right;width:68pt;'>P&amp;L est</th>"
-        "<th align='right' style='text-align:right;width:76pt;'>P&amp;L actual</th>"
+        "<th align='right' style='text-align:right;width:68pt;background-color:#FFF1C9;"
+        "color:#0A1628;font-weight:bold;'>P&amp;L est</th>"
+        "<th align='right' style='text-align:right;width:76pt;background-color:#FFE08A;"
+        "color:#0A1628;font-weight:bold;'>P&amp;L actual</th>"
         "<th align='right' style='text-align:right;width:168pt;'>Notes</th>"
         "<th align='right' style='text-align:right;width:120pt;'>YTD<br/>(unrealized)</th>"
         "</tr></thead><tbody>"

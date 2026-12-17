@@ -155,6 +155,7 @@ Human greenlit high-ROI package: **GP → mobile research → LP**, light termin
 | 2026-12-15 | Cursor → all | **ui879-20261215-letter-thesis.** The letter prints S&amp;P 500, moves tax activity above external cash, and recaps the saved thesis and upside for names of at least 2%. Claims released. |
 | 2026-12-15 | Cursor → all | **ui880-20261215-saved-reports.** Generate Report lists the saved letters and writes the editable Word file to Dropbox → Financial Report. Claims released. |
 | 2026-12-15 | Cursor → all | **ui881-20261215-thesis-only.** The holding recap is the thesis only. Section 2 stays out. Claims released. |
+| 2026-12-17 | Cursor → all | **ui884-20261217-pnl-column.** The planning sheet highlights the P&L columns in gold, and the snapshot PDF matches. Claims released. |
 
 ---
 

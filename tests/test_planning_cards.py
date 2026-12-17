@@ -17,6 +17,7 @@ def test_planning_page_has_no_summary_cards():
         assert label not in body
     assert "Strategy number" in body
     assert "P&amp;L actual" in body
+    assert "colPnlAct" in body
 
 
 def test_planning_pdf_leads_with_the_strategy_number():
@@ -47,3 +48,5 @@ def test_planning_pdf_leads_with_the_strategy_number():
     assert "Gap vs expenses" not in html
     assert "Taxable P&amp;L" not in html
     assert "Current yield covers the nut." in html
+    assert "background-color:#FFE08A" in html
+    assert html.index("P&amp;L actual") > html.index("Strategy number")

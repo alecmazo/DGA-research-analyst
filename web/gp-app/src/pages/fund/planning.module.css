@@ -280,6 +280,64 @@
   width: 150px;
 }
 
+.colPnl,
+.table th.colPnl,
+.table td.colPnl,
+.tot td.colPnl {
+  background: #fff1c9;
+  color: #0a1628;
+}
+
+.colPnlAct,
+.table th.colPnlAct,
+.table td.colPnlAct,
+.tot td.colPnlAct {
+  background: #ffe08a;
+  color: #0a1628;
+}
+
+.table th.colPnl,
+.table th.colPnlAct {
+  font-size: 11px;
+  letter-spacing: 0.07em;
+  border-bottom: 2px solid #c9a227;
+  box-shadow: inset 0 3px 0 #c9a227;
+}
+
+.table td.colPnl,
+.table td.colPnlAct,
+.tot td.colPnl,
+.tot td.colPnlAct {
+  font-weight: 800;
+  font-size: 14px;
+}
+
+.table td.colPnlAct,
+.tot td.colPnlAct {
+  font-size: 15px;
+}
+
+.colPnl .num,
+.colPnlAct .num {
+  font-weight: 800;
+  font-size: 14.5px;
+  color: #0a1628;
+  background: transparent;
+  border-color: transparent;
+}
+
+.colPnlAct .num {
+  font-size: 15.5px;
+}
+
+.colPnl .num:hover,
+.colPnl .num:focus,
+.colPnlAct .num:hover,
+.colPnlAct .num:focus {
+  background: #fff;
+  border-color: #c9a227;
+}
+
 .table th.colYtd {
   white-space: normal;
   line-height: 1.2;

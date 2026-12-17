@@ -890,8 +890,8 @@ export function LpPlanning() {
                   <col />
                   {showPctTot ? <col /> : null}
                   <col className={styles.colYield} />
-                  <col />
-                  <col />
+                  <col className={styles.colPnl} />
+                  <col className={styles.colPnlAct} />
                   <col />
                   <col className={styles.colYtd} />
                   <col />
@@ -927,8 +927,8 @@ export function LpPlanning() {
                       </th>
                     )}
                     <th className={styles.colYield}>Yield %</th>
-                    <th>P&amp;L est</th>
-                    <th>P&amp;L actual</th>
+                    <th className={styles.colPnl}>P&amp;L est</th>
+                    <th className={styles.colPnlAct}>P&amp;L actual</th>
                     <th>Notes</th>
                     <th className={styles.colYtd}>
                       YTD performance
@@ -967,10 +967,12 @@ export function LpPlanning() {
                     <td style={{ textAlign: 'right' }}>{fmtUsd(totals.total_assets)}</td>
                     {showPctTot && <td className={styles.cellMuted}>100%</td>}
                     <td />
-                    <td className={styles.numAlign}>
+                    <td className={`${styles.numAlign} ${styles.colPnl}`}>
                       {fmtUsd(totals.pnl_estimate)}
                     </td>
-                    <td className={styles.numAlign}>{fmtUsd(totals.pnl_actual)}</td>
+                    <td className={`${styles.numAlign} ${styles.colPnlAct}`}>
+                      {fmtUsd(totals.pnl_actual)}
+                    </td>
                     <td className={styles.cellMuted}>
                       {totals.other_income ? '(Income ytd)' : ''}
                     </td>
@@ -985,8 +987,8 @@ export function LpPlanning() {
                     </td>
                     {showPctTot && <td />}
                     <td />
-                    <td />
-                    <td />
+                    <td className={styles.colPnl} />
+                    <td className={styles.colPnlAct} />
                     <td />
                     <td />
                     <td />
@@ -1357,14 +1359,14 @@ function SectionBlock(props: {
                 />
               )}
             </td>
-            <td className={`${styles.cellMuted} ${styles.numAlign}`}>
+            <td className={`${styles.numAlign} ${styles.colPnl}`}>
               {est == null ? '' : fmtUsd(est)}
             </td>
-            <td className={styles.numAlign}>
+            <td className={`${styles.numAlign} ${styles.colPnlAct}`}>
               {r.section === 'liability' || r.section === 'long_term' ? (
                 ''
               ) : r.section === 'income' ? (
-                <span className={styles.cellMuted}>{fmtUsd(taxPnl)}</span>
+                fmtUsd(taxPnl)
               ) : isIraRow(r) ? (
                 <span className={styles.cellMuted} title="IRA/Roth — not a taxable event">
                   N/A
