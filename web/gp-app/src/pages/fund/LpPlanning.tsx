@@ -206,30 +206,29 @@ type ActualParts = {
   lt: number | null
   st: number | null
   income: number | null
-  unsplit: number | null
 }
 
-/** Taxable actual, in three pieces. IRA/Roth/401k are N/A. Homes have none.
- *  A single stored P&L actual stays the total: dividends and interest come
- *  out of it, and the rest stays unsplit until long and short are entered. */
+/** Taxable actual. Dividends and interest are the Tax YTD cash. Long-term
+ *  and short-term gain are typed. IRA/Roth/401k are N/A. Homes have none. */
 function actualParts(r: PlanRow): ActualParts {
-  const empty: ActualParts = { lt: null, st: null, income: null, unsplit: null }
+  const empty: ActualParts = { lt: null, st: null, income: null }
   if (r.section === 'liability' || r.section === 'long_term' || isIraRow(r)) return empty
   if (r.section === 'income') return { ...empty, income: rowAmount(r) }
-  const income = r.income_actual != null ? r.income_actual : (r.income_live ?? null)
-  const lt = r.capital_gains_lt ?? null
-  const st = r.capital_gains_st ?? null
-  let unsplit: number | null = null
-  if (lt == null && st == null && r.capital_gains != null) {
-    unsplit = r.capital_gains - (income ?? 0)
+  return {
+    lt: r.capital_gains_lt ?? null,
+    st: r.capital_gains_st ?? null,
+    income: r.income_actual != null ? r.income_actual : (r.income_live ?? null),
   }
-  return { lt, st, income, unsplit }
 }
 
 function partsTotal(p: ActualParts): number | null {
-  const vals = [p.lt, p.st, p.income, p.unsplit].filter((v) => v != null) as number[]
+  const vals = [p.lt, p.st, p.income].filter((v) => v != null) as number[]
   if (!vals.length) return null
   return vals.reduce((s, v) => s + v, 0)
+}
+
+function sheetCols(pct: boolean, yld: boolean): number {
+  return 9 + (pct ? 1 : 0) + (yld ? 2 : 0)
 }
 
 function compute(rows: PlanRow[], expenses: number): Computed {
@@ -278,8 +277,8 @@ function compute(rows: PlanRow[], expenses: number): Computed {
       capGains += cg
       hasCap = true
     }
-    if (p.lt != null || p.unsplit != null) {
-      ltTot += (p.lt ?? 0) + (p.unsplit ?? 0)
+    if (p.lt != null) {
+      ltTot += p.lt
       hasLt = true
     }
     if (p.st != null) {
@@ -376,6 +375,7 @@ export function LpPlanning() {
   const [dirty, setDirty] = useState(false)
   const [showHidden, setShowHidden] = useState(false)
   const [showPctTot, setShowPctTot] = useState(false)
+  const [showYield, setShowYield] = useState(false)
   const [seeded, setSeeded] = useState(false)
   const [unmatched, setUnmatched] = useState<string[]>([])
   const [pdfBusy, setPdfBusy] = useState(false)
@@ -644,6 +644,29 @@ export function LpPlanning() {
         `/api/v2/gp/lp-planning/${encodeURIComponent(lpId)}/tax-ytd`,
       )
       setTax(d)
+      setRows((prev) =>
+        prev.map((r) => {
+          if (r.source !== 'managed' || !r.link_id) return r
+          const accts = (d.accounts || []).filter((a) => a.fund_id === r.link_id)
+          if (!accts.length) return r
+          if (accts.some((a) => a.ira || a.realized_na)) {
+            return { ...r, income_live: null, realized_na: true }
+          }
+          const income = accts.reduce(
+            (s, a) =>
+              s +
+              (a.dividends || 0) +
+              (a.substitute_dividends || 0) +
+              (a.stock_dividends || 0) +
+              (a.interest || 0),
+            0,
+          )
+          return { ...r, income_live: Math.round(income * 100) / 100 }
+        }),
+      )
+      setStatus(
+        'Div / int is this year’s Tax YTD dividends and interest. Type long-term and short-term gain — those stay your figures.',
+      )
       const expand: Record<string, boolean> = {}
       const accts = d.accounts || []
       accts.forEach((a, i) => {
@@ -937,8 +960,8 @@ export function LpPlanning() {
                   <col />
                   <col />
                   {showPctTot ? <col /> : null}
-                  <col className={styles.colYield} />
-                  <col />
+                  {showYield ? <col className={styles.colYield} /> : null}
+                  {showYield ? <col /> : null}
                   <col className={styles.colAct} />
                   <col className={styles.colAct} />
                   <col className={styles.colAct} />
@@ -962,6 +985,16 @@ export function LpPlanning() {
                           % Tot
                         </button>
                       )}
+                      {!showYield && (
+                        <button
+                          type="button"
+                          className={styles.pctToggle}
+                          onClick={() => setShowYield(true)}
+                          title="Show yield and P&L estimate"
+                        >
+                          Yield
+                        </button>
+                      )}
                     </th>
                     {showPctTot && (
                       <th>
@@ -976,8 +1009,22 @@ export function LpPlanning() {
                         </button>
                       </th>
                     )}
-                    <th className={styles.colYield}>Yield %</th>
-                    <th>P&amp;L est</th>
+                    {showYield && (
+                      <>
+                        <th className={styles.colYield}>
+                          <button
+                            type="button"
+                            className={styles.pctToggle}
+                            onClick={() => setShowYield(false)}
+                            title="Hide yield and P&L estimate"
+                            aria-expanded
+                          >
+                            Yield %
+                          </button>
+                        </th>
+                        <th>P&amp;L est</th>
+                      </>
+                    )}
                     <th className={styles.colAct}>LT gain</th>
                     <th className={styles.colAct}>ST gain</th>
                     <th className={styles.colAct}>Div / int</th>
@@ -1007,6 +1054,7 @@ export function LpPlanning() {
                         subtotal={sub}
                         pctTot={pctTot}
                         showPctTot={showPctTot}
+                        showYield={showYield}
                         onAdd={() => addRow(sec.key)}
                         onPatch={patch}
                         onRemove={removeRow}
@@ -1018,8 +1066,10 @@ export function LpPlanning() {
                     <td />
                     <td style={{ textAlign: 'right' }}>{fmtUsd(totals.total_assets)}</td>
                     {showPctTot && <td className={styles.cellMuted}>100%</td>}
-                    <td />
-                    <td className={styles.numAlign}>{fmtUsd(totals.pnl_estimate)}</td>
+                    {showYield && <td />}
+                    {showYield && (
+                      <td className={styles.numAlign}>{fmtUsd(totals.pnl_estimate)}</td>
+                    )}
                     <td className={`${styles.numAlign} ${styles.colAct}`}>
                       {fmtUsd(totals.lt_gain)}
                     </td>
@@ -1042,8 +1092,8 @@ export function LpPlanning() {
                       {fmtUsd(totals.total_liabilities)}
                     </td>
                     {showPctTot && <td />}
-                    <td />
-                    <td />
+                    {showYield && <td />}
+                    {showYield && <td />}
                     <td className={styles.colAct} />
                     <td className={styles.colAct} />
                     <td className={styles.colAct} />
@@ -1055,7 +1105,11 @@ export function LpPlanning() {
                     <td>Equity / net worth</td>
                     <td />
                     <td style={{ textAlign: 'right' }}>{fmtUsd(totals.net_worth)}</td>
-                    <td colSpan={showPctTot ? 9 : 8} className={styles.cellMuted} style={{ textAlign: 'left' }}>
+                    <td
+                      colSpan={sheetCols(showPctTot, showYield) - 3}
+                      className={styles.cellMuted}
+                      style={{ textAlign: 'left' }}
+                    >
                       Investable {fmtUsd(totals.investable)} · other income{' '}
                       {fmtUsd(totals.other_income)} · expenses{' '}
                       {fmtUsd(totals.annual_expenses)}
@@ -1311,12 +1365,38 @@ function TaxYtdModal(props: {
   )
 }
 
+function TaxEdit(props: {
+  shown: number | null
+  live: number | null
+  overridden: boolean
+  onChange: (v: number | null) => void
+  liveLabel?: string
+}) {
+  return (
+    <>
+      <NumCell
+        value={props.shown}
+        onChange={(v) => {
+          if (props.live != null && v != null && Math.abs(v - props.live) < 0.005) props.onChange(null)
+          else props.onChange(v)
+        }}
+      />
+      {props.overridden && props.live != null && (
+        <button type="button" className={styles.ovHint} onClick={() => props.onChange(null)}>
+          {props.liveLabel || 'Tax YTD'} {fmtUsd(props.live)}
+        </button>
+      )}
+    </>
+  )
+}
+
 function SectionBlock(props: {
   sec: { key: Section; label: string; add: string; cls: string }
   rows: PlanRow[]
   subtotal: number
   pctTot: (r: PlanRow) => number | null
   showPctTot: boolean
+  showYield: boolean
   onAdd: () => void
   onPatch: (id: string, p: Partial<PlanRow>) => void
   onRemove: (r: PlanRow) => void
@@ -1324,7 +1404,7 @@ function SectionBlock(props: {
   return (
     <>
       <tr className={`${styles.secRow} ${props.sec.cls}`}>
-        <td colSpan={props.showPctTot ? 12 : 11}>
+        <td colSpan={sheetCols(props.showPctTot, props.showYield)}>
           {props.sec.label}
           <span style={{ fontWeight: 600, marginLeft: 10, textTransform: 'none' }}>
             {fmtUsd(props.subtotal)}
@@ -1403,69 +1483,77 @@ function SectionBlock(props: {
                 {props.pctTot(r) == null ? '' : fmtPct(props.pctTot(r), 1).replace('+', '')}
               </td>
             )}
-            <td className={styles.colYield}>
-              {r.section === 'income' || r.section === 'long_term' || r.section === 'liability' ? (
-                <span className={styles.cellMuted}>
-                  {r.section === 'income' ? 'n/a' : ''}
-                </span>
-              ) : (
-                <NumCell
-                  kind="pct"
-                  value={rowYield(r)}
-                  onChange={(v) => props.onPatch(r.id, { yield_pct: v })}
-                  placeholder="%"
-                />
-              )}
-            </td>
-            <td className={styles.numAlign}>{est == null ? '' : fmtUsd(est)}</td>
-            <td className={`${styles.numAlign} ${styles.colAct}`}>
+            {props.showYield && (
+              <td className={styles.colYield}>
+                {r.section === 'income' || r.section === 'long_term' || r.section === 'liability' ? (
+                  <span className={styles.cellMuted}>
+                    {r.section === 'income' ? 'n/a' : ''}
+                  </span>
+                ) : (
+                  <NumCell
+                    kind="pct"
+                    value={rowYield(r)}
+                    onChange={(v) => props.onPatch(r.id, { yield_pct: v })}
+                    placeholder="%"
+                  />
+                )}
+              </td>
+            )}
+            {props.showYield && (
+              <td className={styles.numAlign}>{est == null ? '' : fmtUsd(est)}</td>
+            )}
+            <td
+              className={`${styles.numAlign} ${styles.colAct}`}
+              title="Type the net long-term realized gain. SnapTrade does not send that Fidelity total."
+            >
               {r.section === 'liability' || r.section === 'long_term' || r.section === 'income' ? (
                 ''
               ) : isIraRow(r) ? (
                 <span className={styles.cellMuted} title="IRA/Roth — not a taxable event">
                   N/A
                 </span>
-              ) : parts.unsplit != null && parts.unsplit !== 0 ? (
-                <span
-                  className={styles.actFig}
-                  title="Combined gains from the old P&L actual. Type long-term and short-term to replace it."
-                >
-                  {fmtUsd(parts.unsplit)}
-                  <em className={styles.actTag}>unsplit</em>
-                </span>
               ) : (
-                <NumCell
-                  value={parts.lt}
+                <TaxEdit
+                  shown={r.capital_gains_lt ?? null}
+                  live={null}
+                  overridden={false}
                   onChange={(v) => props.onPatch(r.id, { capital_gains_lt: v })}
                 />
               )}
             </td>
-            <td className={`${styles.numAlign} ${styles.colAct}`}>
+            <td
+              className={`${styles.numAlign} ${styles.colAct}`}
+              title="Type the net short-term realized gain. SnapTrade does not send that Fidelity total."
+            >
               {r.section === 'liability' ||
               r.section === 'long_term' ||
               r.section === 'income' ||
               isIraRow(r) ? (
                 ''
               ) : (
-                <NumCell
-                  value={parts.st}
+                <TaxEdit
+                  shown={r.capital_gains_st ?? null}
+                  live={null}
+                  overridden={false}
                   onChange={(v) => props.onPatch(r.id, { capital_gains_st: v })}
                 />
               )}
             </td>
-            <td className={`${styles.numAlign} ${styles.colAct}`}>
+            <td
+              className={`${styles.numAlign} ${styles.colAct}`}
+              title="Dividends and interest from Tax YTD. Type a figure to override it."
+            >
               {r.section === 'liability' || r.section === 'long_term' || isIraRow(r) ? (
                 ''
-              ) : r.section === 'income' || (r.income_actual == null && r.income_live != null) ? (
-                <span
-                  className={styles.actFig}
-                  title="Dividends and interest from the brokerage this year"
-                >
+              ) : r.section === 'income' ? (
+                <span className={styles.actFig}>
                   {parts.income == null ? '' : fmtUsd(parts.income)}
                 </span>
               ) : (
-                <NumCell
-                  value={parts.income}
+                <TaxEdit
+                  shown={r.income_actual != null ? r.income_actual : (r.income_live ?? null)}
+                  live={r.income_live ?? null}
+                  overridden={r.income_actual != null}
                   onChange={(v) => props.onPatch(r.id, { income_actual: v })}
                 />
               )}

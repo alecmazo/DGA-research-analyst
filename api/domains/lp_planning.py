@@ -974,9 +974,10 @@ def _row_ytd_perf(r: dict) -> float | None:
 def _actual_parts(r: dict) -> dict:
     """Long-term gains, short-term gains, and dividends/interest.
 
-    A stored P&L actual that was one number stays the total. Dividends and
-    interest come out of it. What remains is unsplit gains until long and
-    short are entered. An IRA has no taxable actual.
+    Dividends and interest come from the brokerage tax-year cash. Long-term
+    and short-term realized gain are what the GP types: SnapTrade sends sell
+    proceeds, not Fidelity's net short-term or long-term realized gain.
+    A typed figure replaces the pulled number. An IRA has no taxable actual.
     """
     empty = {"lt": None, "st": None, "income": None, "unsplit": None}
     if r.get("section") in ("liability", "long_term"):
@@ -988,12 +989,12 @@ def _actual_parts(r: dict) -> dict:
     income = _f(r.get("income_actual"))
     if income is None:
         income = _f(r.get("income_live"))
-    lt = _f(r.get("capital_gains_lt"))
-    st = _f(r.get("capital_gains_st"))
-    unsplit = None
-    if lt is None and st is None and _f(r.get("capital_gains")) is not None:
-        unsplit = round(_f(r.get("capital_gains")) - (income or 0.0), 2)
-    return {"lt": lt, "st": st, "income": income, "unsplit": unsplit}
+    return {
+        "lt": _f(r.get("capital_gains_lt")),
+        "st": _f(r.get("capital_gains_st")),
+        "income": income,
+        "unsplit": None,
+    }
 
 
 def _parts_total(parts: dict) -> float | None:
@@ -1769,9 +1770,8 @@ def _planning_pdf_html(pack: dict) -> str:
         + notes_html
         + '<div style="margin-top:5pt;font-size:6pt;color:#94a3b8;">'
         "DGA Capital · Confidential — for the intended recipient only. "
-        "Not investment advice. LT gain and ST gain are realized capital gains. "
-        "Div / int is dividends and interest. A figure marked unsplit is the "
-        "prior combined P&amp;L actual after dividends and interest. "
+        "Not investment advice. LT gain and ST gain are the figures you type. "
+        "Div / int is dividends and interest from the brokerage tax year. "
         "YTD performance is mark-to-market plus dividends (unrealized).</div>"
         "</body></html>"
     )

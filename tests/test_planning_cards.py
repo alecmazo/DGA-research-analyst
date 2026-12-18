@@ -21,6 +21,32 @@ def test_planning_page_has_no_summary_cards():
     assert "Div / int" in body
     assert "colPnlAct" not in body
     assert "colAct" in body
+    assert "setShowYield" in body
+    assert "unsplit" not in body
+
+
+def test_typed_gains_override_and_tax_ytd_income_stays():
+    from api.domains.lp_planning import _actual_parts, _parts_total
+    pulled = _actual_parts({
+        "section": "current",
+        "label": "EM Defensive",
+        "capital_gains": 738862,
+        "income_live": 58795.76,
+    })
+    assert pulled["lt"] is None and pulled["st"] is None
+    assert pulled["income"] == 58795.76
+    assert _parts_total(pulled) == 58795.76
+    typed = _actual_parts({
+        "section": "current",
+        "label": "EM Defensive",
+        "capital_gains_lt": 400000,
+        "capital_gains_st": 120000,
+        "income_actual": 59000,
+        "income_live": 58795.76,
+    })
+    assert typed["lt"] == 400000 and typed["st"] == 120000
+    assert typed["income"] == 59000
+    assert _parts_total(typed) == 579000
 
 
 def test_planning_pdf_leads_with_the_strategy_number():
@@ -56,35 +82,3 @@ def test_planning_pdf_leads_with_the_strategy_number():
     assert "background-color:#FBF6E8" in html
     assert "background-color:#FFE08A" not in html
     assert html.index("LT gain") > html.index("Strategy number")
-
-
-def test_old_pnl_actual_splits_without_changing_the_total():
-    from api.domains.lp_planning import _actual_parts, _parts_total
-    parts = _actual_parts({
-        "section": "current",
-        "label": "Anat Defensive",
-        "capital_gains": 524200,
-        "income_live": 21118.22,
-    })
-    assert parts["unsplit"] == 503081.78
-    assert parts["income"] == 21118.22
-    assert parts["lt"] is None and parts["st"] is None
-    assert _parts_total(parts) == 524200
-    split = _actual_parts({
-        "section": "current",
-        "label": "Anat Defensive",
-        "capital_gains": 524200,
-        "capital_gains_lt": 398200,
-        "capital_gains_st": 104881.78,
-        "income_live": 21118.22,
-    })
-    assert split["unsplit"] is None
-    assert _parts_total(split) == 524200
-    ira = _actual_parts({
-        "section": "current",
-        "label": "Natalia IRA",
-        "realized_na": True,
-        "capital_gains": 100,
-        "income_live": 50,
-    })
-    assert _parts_total(ira) is None

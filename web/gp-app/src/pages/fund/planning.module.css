@@ -542,6 +542,14 @@
   text-align: right;
 }
 
+button.ovHint {
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  width: 100%;
+}
+
 .emptyPick {
   padding: 28px 16px;
   text-align: center;
