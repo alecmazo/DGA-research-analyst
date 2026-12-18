@@ -276,6 +276,27 @@
   padding: 0;
 }
 
+.hideLine {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.hideLine:hover {
+  color: var(--brand-700, #1d6f88);
+}
+
+.taxRoll {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-variant-numeric: tabular-nums;
+}
+
 .colYtd {
   width: 150px;
 }
@@ -571,6 +592,7 @@ button.ovHint {
   .secAdd,
   .iconBtn,
   .iconBtnDanger,
+  .hideLine,
   .showHidden,
   .hint,
   .mailBar {

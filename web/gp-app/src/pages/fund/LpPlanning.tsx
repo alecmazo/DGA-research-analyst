@@ -227,8 +227,18 @@ function partsTotal(p: ActualParts): number | null {
   return vals.reduce((s, v) => s + v, 0)
 }
 
-function sheetCols(pct: boolean, yld: boolean): number {
-  return 9 + (pct ? 1 : 0) + (yld ? 2 : 0)
+function sheetCols(pct: boolean, yld: boolean, ytd: boolean): number {
+  return 8 + (pct ? 1 : 0) + (yld ? 2 : 0) + (ytd ? 1 : 0)
+}
+
+function taxRollup(t: {
+  lt_gain: number | null
+  st_gain: number | null
+  div_int: number | null
+}): number | null {
+  const vals = [t.lt_gain, t.st_gain, t.div_int].filter((v) => v != null) as number[]
+  if (!vals.length) return null
+  return vals.reduce((s, v) => s + v, 0)
 }
 
 function compute(rows: PlanRow[], expenses: number): Computed {
@@ -376,6 +386,7 @@ export function LpPlanning() {
   const [showHidden, setShowHidden] = useState(false)
   const [showPctTot, setShowPctTot] = useState(false)
   const [showYield, setShowYield] = useState(false)
+  const [showYtd, setShowYtd] = useState(false)
   const [seeded, setSeeded] = useState(false)
   const [unmatched, setUnmatched] = useState<string[]>([])
   const [pdfBusy, setPdfBusy] = useState(false)
@@ -545,10 +556,11 @@ export function LpPlanning() {
   }
 
   const removeRow = (r: PlanRow) => {
-    if (r.source !== 'manual') {
-      patch(r.id, { hidden: true })
-      return
-    }
+    patch(r.id, { hidden: true })
+  }
+
+  const deleteRow = (r: PlanRow) => {
+    if (r.source !== 'manual') return
     mark((rs) => rs.filter((x) => x.id !== r.id))
   }
 
@@ -821,7 +833,7 @@ export function LpPlanning() {
                 checked={showHidden}
                 onChange={(e) => setShowHidden(e.target.checked)}
               />
-              Show hidden ({hiddenCount})
+              Show hidden lines ({hiddenCount})
             </label>
           )}
           <Button
@@ -966,7 +978,7 @@ export function LpPlanning() {
                   <col className={styles.colAct} />
                   <col className={styles.colAct} />
                   <col />
-                  <col className={styles.colYtd} />
+                  {showYtd ? <col className={styles.colYtd} /> : null}
                   <col />
                 </colgroup>
                 <thead>
@@ -993,6 +1005,16 @@ export function LpPlanning() {
                           title="Show yield and P&L estimate"
                         >
                           Yield
+                        </button>
+                      )}
+                      {!showYtd && (
+                        <button
+                          type="button"
+                          className={styles.pctToggle}
+                          onClick={() => setShowYtd(true)}
+                          title="Show unrealized YTD performance"
+                        >
+                          YTD
                         </button>
                       )}
                     </th>
@@ -1029,11 +1051,21 @@ export function LpPlanning() {
                     <th className={styles.colAct}>ST gain</th>
                     <th className={styles.colAct}>Div / int</th>
                     <th>Notes</th>
-                    <th className={styles.colYtd}>
-                      YTD performance
-                      <br />
-                      (unrealized)
-                    </th>
+                    {showYtd && (
+                      <th className={styles.colYtd}>
+                        <button
+                          type="button"
+                          className={styles.pctToggle}
+                          onClick={() => setShowYtd(false)}
+                          title="Hide unrealized YTD performance"
+                          aria-expanded
+                        >
+                          YTD performance
+                          <br />
+                          (unrealized)
+                        </button>
+                      </th>
+                    )}
                     <th />
                   </tr>
                 </thead>
@@ -1055,9 +1087,11 @@ export function LpPlanning() {
                         pctTot={pctTot}
                         showPctTot={showPctTot}
                         showYield={showYield}
+                        showYtd={showYtd}
                         onAdd={() => addRow(sec.key)}
                         onPatch={patch}
                         onRemove={removeRow}
+                        onDelete={deleteRow}
                       />
                     )
                   })}
@@ -1079,10 +1113,22 @@ export function LpPlanning() {
                     <td className={`${styles.numAlign} ${styles.colAct}`}>
                       {fmtUsd(totals.div_int)}
                     </td>
-                    <td className={styles.cellMuted}>
-                      {totals.other_income ? '(Income ytd)' : ''}
+                    <td className={styles.numAlign}>
+                      {taxRollup(totals) != null && (
+                        <span
+                          className={styles.taxRoll}
+                          title="Long-term gain + short-term gain + dividends and interest"
+                        >
+                          {fmtUsd(taxRollup(totals))}
+                        </span>
+                      )}
+                      {totals.other_income ? (
+                        <span className={styles.cellMuted}> (Income ytd)</span>
+                      ) : null}
                     </td>
-                    <td className={styles.numAlign}>{fmtUsd(totals.ytd_performance)}</td>
+                    {showYtd && (
+                      <td className={styles.numAlign}>{fmtUsd(totals.ytd_performance)}</td>
+                    )}
                     <td />
                   </tr>
                   <tr className={styles.tot}>
@@ -1098,7 +1144,7 @@ export function LpPlanning() {
                     <td className={styles.colAct} />
                     <td className={styles.colAct} />
                     <td />
-                    <td />
+                    {showYtd && <td />}
                     <td />
                   </tr>
                   <tr className={styles.eq}>
@@ -1106,7 +1152,7 @@ export function LpPlanning() {
                     <td />
                     <td style={{ textAlign: 'right' }}>{fmtUsd(totals.net_worth)}</td>
                     <td
-                      colSpan={sheetCols(showPctTot, showYield) - 3}
+                      colSpan={sheetCols(showPctTot, showYield, showYtd) - 3}
                       className={styles.cellMuted}
                       style={{ textAlign: 'left' }}
                     >
@@ -1397,14 +1443,16 @@ function SectionBlock(props: {
   pctTot: (r: PlanRow) => number | null
   showPctTot: boolean
   showYield: boolean
+  showYtd: boolean
   onAdd: () => void
   onPatch: (id: string, p: Partial<PlanRow>) => void
   onRemove: (r: PlanRow) => void
+  onDelete: (r: PlanRow) => void
 }) {
   return (
     <>
       <tr className={`${styles.secRow} ${props.sec.cls}`}>
-        <td colSpan={sheetCols(props.showPctTot, props.showYield)}>
+        <td colSpan={sheetCols(props.showPctTot, props.showYield, props.showYtd)}>
           {props.sec.label}
           <span style={{ fontWeight: 600, marginLeft: 10, textTransform: 'none' }}>
             {fmtUsd(props.subtotal)}
@@ -1565,16 +1613,18 @@ function SectionBlock(props: {
                 onChange={(e) => props.onPatch(r.id, { notes: e.target.value })}
               />
             </td>
-            <td className={styles.numAlign}>
-              {ytdPerf == null ? (
-                ''
-              ) : (
-                <span className={styles.cellMuted} style={{ whiteSpace: 'nowrap' }}>
-                  {fmtUsd(ytdPerf)}
-                  {r.ytd_pct != null ? ` (${fmtPct(r.ytd_pct)} YTD)` : ''}
-                </span>
-              )}
-            </td>
+            {props.showYtd && (
+              <td className={styles.numAlign}>
+                {ytdPerf == null ? (
+                  ''
+                ) : (
+                  <span className={styles.cellMuted} style={{ whiteSpace: 'nowrap' }}>
+                    {fmtUsd(ytdPerf)}
+                    {r.ytd_pct != null ? ` (${fmtPct(r.ytd_pct)} YTD)` : ''}
+                  </span>
+                )}
+              </td>
+            )}
             <td>
               {linked && (
                 <button
@@ -1596,22 +1646,34 @@ function SectionBlock(props: {
                 </button>
               )}
               {r.hidden ? (
-                <button
-                  type="button"
-                  className={styles.iconBtn}
-                  title="Restore"
-                  onClick={() => props.onPatch(r.id, { hidden: false })}
-                >
-                  +
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className={styles.hideLine}
+                    title="Show this line"
+                    onClick={() => props.onPatch(r.id, { hidden: false })}
+                  >
+                    Show
+                  </button>
+                  {r.source === 'manual' && (
+                    <button
+                      type="button"
+                      className={styles.iconBtnDanger}
+                      title="Delete this line"
+                      onClick={() => props.onDelete(r)}
+                    >
+                      ×
+                    </button>
+                  )}
+                </>
               ) : (
                 <button
                   type="button"
-                  className={styles.iconBtnDanger}
-                  title={linked ? 'Hide linked line' : 'Delete'}
+                  className={styles.hideLine}
+                  title="Hide this line"
                   onClick={() => props.onRemove(r)}
                 >
-                  ×
+                  Hide
                 </button>
               )}
             </td>

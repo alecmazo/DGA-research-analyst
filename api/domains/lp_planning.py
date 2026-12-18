@@ -1689,7 +1689,19 @@ def _planning_pdf_html(pack: dict) -> str:
                 + _pdf_td(ytd_html, width=72)
                 + "</tr>"
             )
-    tot_note = _pdf_wrap("(Income ytd)" if _f(computed.get("other_income")) else "", 26)
+    tax_sum = None
+    if has_lt or has_st or has_inc:
+        tax_sum = (
+            (tot_lt if has_lt else 0.0)
+            + (tot_st if has_st else 0.0)
+            + (tot_inc if has_inc else 0.0)
+        )
+    note_bits = []
+    if tax_sum is not None:
+        note_bits.append(f"<u>{_html.escape(_usd_txt(tax_sum))}</u>")
+    if _f(computed.get("other_income")):
+        note_bits.append("(Income ytd)")
+    tot_note = " ".join(note_bits)
     body_rows.append(
         '<tr style="font-weight:bold;background-color:#F8FAFC;">'
         + _pdf_td("Equity / net worth", align="left", width=152, extra="font-weight:bold;",

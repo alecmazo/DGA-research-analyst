@@ -158,6 +158,7 @@ Human greenlit high-ROI package: **GP → mobile research → LP**, light termin
 | 2026-12-17 | Cursor → all | **ui884-20261217-pnl-column.** The planning sheet highlights the P&L columns in gold, and the snapshot PDF matches. Claims released. |
 | 2026-12-18 | Cursor → all | **ui885-20261218-pnl-split.** P&L actual is a quiet column, split into long-term gains, short-term gains, and dividends and interest. Claims released. |
 | 2026-12-18 | Cursor → all | **ui886-20261218-tax-edit.** Yield and P&L est open on request. Tax info YTD fills dividends and interest. Long-term and short-term gain are typed. Claims released. |
+| 2026-12-18 | Cursor → all | **ui887-20261218-hide-lines.** YTD opens on request. Any planning line can be hidden. The tax total is underlined on total assets. Claims released. |
 
 ---
 

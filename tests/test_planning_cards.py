@@ -22,7 +22,10 @@ def test_planning_page_has_no_summary_cards():
     assert "colPnlAct" not in body
     assert "colAct" in body
     assert "setShowYield" in body
-    assert "unsplit" not in body
+    assert "setShowYtd" in body
+    assert "Hide this line" in page
+    assert "taxRoll" in page
+    assert "unsplit" not in page
 
 
 def test_typed_gains_override_and_tax_ytd_income_stays():
@@ -58,7 +61,14 @@ def test_planning_pdf_leads_with_the_strategy_number():
             "as_of": "2026-12-15",
             "annual_expenses": 200000,
             "notes": "",
-            "rows": [],
+            "rows": [{
+                "section": "current",
+                "label": "Book",
+                "amount": 1000,
+                "capital_gains_lt": 400,
+                "capital_gains_st": -50,
+                "income_actual": 25,
+            }],
         },
         "computed": {
             "required_generation": 137072,
@@ -80,5 +90,6 @@ def test_planning_pdf_leads_with_the_strategy_number():
     assert "LT gain" in html
     assert "Div / int" in html
     assert "background-color:#FBF6E8" in html
+    assert "<u>" in html
     assert "background-color:#FFE08A" not in html
     assert html.index("LT gain") > html.index("Strategy number")
