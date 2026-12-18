@@ -198,7 +198,10 @@ def test_the_menu_and_the_half_card_are_on_the_account_page():
     chrome = (ROOT / "web/gp-app/src/pages/fund/AccountChrome.tsx").read_text()
     assert "halfRow" in page
     body = page.split("return (", 1)[1]
-    assert body.index("Monthly Performance YTD") < body.index("<InvestorLetterPanel")
+    assert body.index("Monthly Performance YTD") < body.index("<FundPositionsTable")
+    assert body.index("<FundPositionsTable") < body.index("All-Time Performance")
+    assert body.index("All-Time Performance") < body.index("<RebalanceCard")
+    assert body.index("<RebalanceCard") < body.index("<InvestorLetterPanel")
     assert "onReportPeriod" in page
     assert "onReportPeriod" in lp
     assert "Financial Reports" in chrome

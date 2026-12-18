@@ -161,6 +161,7 @@ Human greenlit high-ROI package: **GP → mobile research → LP**, light termin
 | 2026-12-18 | Cursor → all | **ui887-20261218-hide-lines.** YTD opens on request. Any planning line can be hidden. The tax total is underlined on total assets. Claims released. |
 | 2026-12-18 | Cursor → all | **ui888-20261218-row-twist.** Planning lines collapse from a triangle. Yield and unrealized YTD fold in place. Claims released. |
 | 2026-12-18 | Cursor → all | **ui889-20261218-pdf-cols.** Planning PDF and email print only the columns open on the sheet. Claims released. |
+| 2026-12-18 | Cursor → all | **ui890-20261218-card-order.** Managed account cards: Open Positions beside monthly performance, Rebalance in the old Open Positions spot, Financial report in the old Rebalance spot. Claims released. |
 
 ---
 

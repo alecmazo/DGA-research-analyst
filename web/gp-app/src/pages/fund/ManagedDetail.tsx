@@ -569,7 +569,7 @@ export function ManagedDetail({ fundId, detail, onBack, books, onSelectBook }: P
           </div>
 
           <div className={styles.halfRow}>
-          {/* Monthly YTD — chart or table. Half the row, beside the letter. */}
+          {/* Monthly YTD beside Open Positions. */}
           <Panel
             title="Monthly Performance YTD"
             collapsible
@@ -676,13 +676,7 @@ export function ManagedDetail({ fundId, detail, onBack, books, onSelectBook }: P
               </div>
             )}
           </Panel>
-          <InvestorLetterPanel
-            fundId={fundId}
-            shortName={detail.short_name}
-            accountName={detail.fund_name || detail.short_name}
-            period={reportPeriod}
-            onPeriod={setReportPeriod}
-          />
+          <FundPositionsTable rows={positions} />
           </div>
 
           {/* All-time performance */}
@@ -882,11 +876,17 @@ export function ManagedDetail({ fundId, detail, onBack, books, onSelectBook }: P
             )}
           </Panel>
 
-          <div className={`${styles.sideBySide} ${styles.equalCards}`}>
-            <FundPositionsTable rows={positions} />
+          <div className={styles.sideBySide}>
             <RebalanceCard
               fundId={fundId}
               fundName={detail.short_name || detail.fund_name}
+            />
+            <InvestorLetterPanel
+              fundId={fundId}
+              shortName={detail.short_name}
+              accountName={detail.fund_name || detail.short_name}
+              period={reportPeriod}
+              onPeriod={setReportPeriod}
             />
           </div>
 
