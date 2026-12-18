@@ -23,7 +23,9 @@ def test_planning_page_has_no_summary_cards():
     assert "colAct" in body
     assert "setShowYield" in body
     assert "setShowYtd" in body
-    assert "Hide this line" in page
+    assert "Collapse this line" in page
+    assert "Open unrealized YTD" in page
+    assert "Hide this line" not in page
     assert "taxRoll" in page
     assert "unsplit" not in page
 

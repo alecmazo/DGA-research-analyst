@@ -464,6 +464,7 @@ same repo is worked on the Mac mini at home, a laptop, and Railway deploys.
 | **P&L split** | **`ui885-20261218-pnl-split`** | P&amp;L est is back to the sheet's type. P&amp;L actual is a quiet highlight, split into long-term gains, short-term gains, and dividends and interest. |
 | **Tax edit** | **`ui886-20261218-tax-edit`** | Yield % and P&amp;L est stay closed until opened. LT gain, ST gain, and Div / int are editable. Tax info YTD fills dividends and interest. Long-term and short-term realized gain stay the figures you type. |
 | **Hide lines** | **`ui887-20261218-hide-lines`** | YTD performance stays closed until opened. Any planning line can be hidden and brought back. Total assets notes underlines long-term gain plus short-term gain plus dividends and interest. |
+| **Row twist** | **`ui888-20261218-row-twist`** | Each planning line opens and collapses from a triangle at the start of the row. Yield and unrealized YTD fold to a triangle and stay on the sheet. |
 | **Railway Pro** | (hosting, no build bump) | Workspace is Pro as of 2026-10-22, upgraded from Hobby. Single-process start and malloc trim stay. |
 | **Mobile Markets news** | phone OTA `mobile-ui32-markets-news-20261015` (no WEB_BUILD_VERSION bump) | Earnings and Market Wire moved from Research to Markets. Daily Brief removed from Markets. Market Pulse is GET /api/market/pulse (Yahoo/Google RSS, no LLM), ranked by |day %|. Desktop unchanged. |
 | **Mobile podcasts** | phone OTA `mobile-ui33-podcast-shows-20261026` (no WEB_BUILD_VERSION bump) | The phone player has DGA HiTech and Systems Over Goals Daily. Each episode plays its own file. Daily rows show the episode title. |
@@ -674,4 +675,4 @@ On This Mac, the card under Compare builds a ten-name book from saved local note
 - UI: Saved Reports `vN` / Δ pills; report modal delta banner + thesis timeline; Financials Value Rank spark from `ticker_metric_snapshots`.
 - APIs: `GET /api/report/{ticker}/history`, `GET /api/report/{ticker}/version/{id}`.
 
-*Last updated: 2026-12-18 · Agent: Cursor · Built: `ui887-20261218-hide-lines` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui888-YYYYMMDD-slug`*
+*Last updated: 2026-12-18 · Agent: Cursor · Built: `ui888-20261218-row-twist` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui889-YYYYMMDD-slug`*

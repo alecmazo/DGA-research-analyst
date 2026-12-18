@@ -301,6 +301,32 @@
   width: 150px;
 }
 
+.colFold {
+  width: 28px;
+}
+
+.twist {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-size: 9px;
+  line-height: 1;
+}
+
+.twist:hover {
+  color: var(--brand-700, #1d6f88);
+}
+
+.folded .lineIn {
+  color: var(--text-muted);
+  font-weight: 550;
+}
+
 .colAct,
 .table th.colAct,
 .table td.colAct,
