@@ -26,6 +26,7 @@ def test_planning_page_has_no_summary_cards():
     assert "Collapse this line" in page
     assert "Open unrealized YTD" in page
     assert "Hide this line" not in page
+    assert "yield_on" in body
     assert "taxRoll" in page
     assert "unsplit" not in page
 
@@ -95,3 +96,31 @@ def test_planning_pdf_leads_with_the_strategy_number():
     assert "<u>" in html
     assert "background-color:#FFE08A" not in html
     assert html.index("LT gain") > html.index("Strategy number")
+
+
+def test_pdf_leaves_out_folded_columns():
+    from api.domains.lp_planning import _planning_pdf_html
+    html = _planning_pdf_html({
+        "lp": {"name": "Eugene Mazo"},
+        "show_pct": True,
+        "show_yield": False,
+        "show_ytd": False,
+        "snapshot": {
+            "title": "Eugene",
+            "as_of": "2026-12-18",
+            "notes": "",
+            "rows": [{
+                "section": "current",
+                "label": "EM Defensive",
+                "amount": 1000,
+                "capital_gains_lt": 10,
+            }],
+        },
+        "computed": {"required_generation": 0, "net_worth": 1000, "pnl_estimate": 1},
+    })
+    assert "% Tot" in html
+    assert "Yld %" not in html
+    assert "P&amp;L est" not in html
+    assert "YTD" not in html
+    assert "LT gain" in html
+    assert 'colspan="8"' in html

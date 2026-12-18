@@ -628,6 +628,15 @@ export function LpPlanning() {
     return true
   }
 
+  const columnQuery = () => {
+    const q = new URLSearchParams({
+      pct: showPctTot ? '1' : '0',
+      yield_on: showYield ? '1' : '0',
+      ytd: showYtd ? '1' : '0',
+    })
+    return q.toString()
+  }
+
   const downloadPdf = async () => {
     if (!lpId) return
     if (!(await flushIfDirty())) return
@@ -635,7 +644,7 @@ export function LpPlanning() {
     setErr(null)
     try {
       await downloadAuth(
-        `/api/v2/gp/lp-planning/${encodeURIComponent(lpId)}/pdf`,
+        `/api/v2/gp/lp-planning/${encodeURIComponent(lpId)}/pdf?${columnQuery()}`,
         'DGA_Planning.pdf',
       )
     } catch (e) {
@@ -726,7 +735,12 @@ export function LpPlanning() {
     try {
       await api(`/api/v2/gp/lp-planning/${encodeURIComponent(lpId)}/email`, {
         method: 'POST',
-        body: JSON.stringify({ to }),
+        body: JSON.stringify({
+          to,
+          pct: showPctTot,
+          yield_on: showYield,
+          ytd: showYtd,
+        }),
       })
       setStatus(`Emailed ${to}`)
       setMailOpen(false)

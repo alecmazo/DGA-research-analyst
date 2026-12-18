@@ -1557,6 +1557,25 @@ def _planning_pdf_filename(lp: dict, snap: dict) -> str:
     return f"DGA_Planning_{name}_{as_of or 'snapshot'}.pdf"
 
 
+def _pdf_show(pack: dict, key: str) -> bool:
+    """A missing flag prints the column. False, 0, or 'off' leaves it out."""
+    v = pack.get(key)
+    if v is None:
+        return True
+    if isinstance(v, bool):
+        return v
+    return str(v).strip().lower() not in ("0", "false", "no", "off")
+
+
+def _apply_pdf_columns(pack: dict, pct, yield_on, ytd) -> None:
+    if pct is not None:
+        pack["show_pct"] = pct
+    if yield_on is not None:
+        pack["show_yield"] = yield_on
+    if ytd is not None:
+        pack["show_ytd"] = ytd
+
+
 def _planning_pdf_html(pack: dict) -> str:
     import html as _html
     lp = pack.get("lp") or {}
@@ -1627,13 +1646,66 @@ def _planning_pdf_html(pack: dict) -> str:
         "generate this much from the investable book so household expenses are covered"
         f"{other_bit}.{tail}</span></div>"
     )
+    show_pct = _pdf_show(pack, "show_pct")
+    show_yield = _pdf_show(pack, "show_yield")
+    show_ytd = _pdf_show(pack, "show_ytd")
+    cols: list[tuple[str, int]] = [("line", 128), ("inv", 24), ("amt", 76)]
+    if show_pct:
+        cols.append(("pct", 40))
+    if show_yield:
+        cols.extend([("yld", 40), ("est", 56)])
+    cols.extend([("lt", 58), ("st", 58), ("div", 58), ("note", 130)])
+    if show_ytd:
+        cols.append(("ytd", 72))
+    spare = 740 - sum(w for _, w in cols)
+    cols = [(k, w + spare if k == "note" else w) for k, w in cols]
+    ncol = len(cols)
+    act_keys = {"lt", "st", "div"}
+    heads = {
+        "line": ("Line", "left"),
+        "inv": ("Inv", "center"),
+        "amt": ("Amount", "right"),
+        "pct": ("% Tot", "right"),
+        "yld": ("Yld %", "right"),
+        "est": ("P&amp;L est", "right"),
+        "lt": ("LT gain", "right"),
+        "st": ("ST gain", "right"),
+        "div": ("Div / int", "right"),
+        "note": ("Notes", "right"),
+        "ytd": ("YTD<br/>(unrealized)", "right"),
+    }
+
+    def _row_html(values: dict, *, bold: bool = False, equity: bool = False) -> str:
+        out = []
+        i = 0
+        while i < len(cols):
+            key, width = cols[i]
+            if equity and key == "line":
+                w2 = width + cols[i + 1][1]
+                out.append(_pdf_td(
+                    values.get("line") or "",
+                    align="left",
+                    width=w2,
+                    extra="font-weight:bold;",
+                    colspan=2,
+                ))
+                i += 2
+                continue
+            align = "left" if key == "line" else ("center" if key == "inv" else "right")
+            extra = act_bg if key in act_keys else ""
+            if bold:
+                extra += "font-weight:bold;"
+            out.append(_pdf_td(values.get(key) or "", align=align, width=width, extra=extra))
+            i += 1
+        return "".join(out)
+
     for key, label in sections:
         chunk = [r for r in vis if r.get("section") == key]
         if not chunk:
             continue
         sub = sum(_row_amount(r) for r in chunk)
         body_rows.append(
-            f'<tr><td colspan="11" style="background-color:#E8F6FA;font-weight:bold;'
+            f'<tr><td colspan="{ncol}" style="background-color:#E8F6FA;font-weight:bold;'
             f'font-size:6.5pt;letter-spacing:0.4pt;text-transform:uppercase;'
             f'color:#0A1628;padding:2pt 5pt;">{_html.escape(label)}'
             f' &nbsp; {_usd_txt(sub)}</td></tr>'
@@ -1674,21 +1746,19 @@ def _planning_pdf_html(pack: dict) -> str:
             note = _pdf_wrap(r.get("notes") or "", 22)
             lab = _pdf_wrap(r.get("label") or "", 22)
             ytd_html = ytd_s.replace(" (", "<br/>(") if " (" in ytd_s else ytd_s
-            body_rows.append(
-                "<tr>"
-                + _pdf_td(lab, align="left", width=128)
-                + _pdf_td(inv, align="center", width=24)
-                + _pdf_td(_usd_txt(amt), width=76)
-                + _pdf_td(pct_s, width=40)
-                + _pdf_td(yld_s, width=40)
-                + _pdf_td(est_s, width=56)
-                + _pdf_td(lt_s, width=58, extra=act_bg)
-                + _pdf_td(st_s, width=58, extra=act_bg)
-                + _pdf_td(inc_s, width=58, extra=act_bg)
-                + _pdf_td(note, width=130)
-                + _pdf_td(ytd_html, width=72)
-                + "</tr>"
-            )
+            body_rows.append("<tr>" + _row_html({
+                "line": lab,
+                "inv": inv,
+                "amt": _usd_txt(amt),
+                "pct": pct_s,
+                "yld": yld_s,
+                "est": est_s,
+                "lt": lt_s,
+                "st": st_s,
+                "div": inc_s,
+                "note": note,
+                "ytd": ytd_html,
+            }) + "</tr>")
     tax_sum = None
     if has_lt or has_st or has_inc:
         tax_sum = (
@@ -1704,20 +1774,16 @@ def _planning_pdf_html(pack: dict) -> str:
     tot_note = " ".join(note_bits)
     body_rows.append(
         '<tr style="font-weight:bold;background-color:#F8FAFC;">'
-        + _pdf_td("Equity / net worth", align="left", width=152, extra="font-weight:bold;",
-                  colspan=2)
-        + _pdf_td(_usd_txt(computed.get("net_worth")), width=76, extra="font-weight:bold;")
-        + _pdf_td("", width=40)
-        + _pdf_td("", width=40)
-        + _pdf_td(_usd_txt(computed.get("pnl_estimate")), width=56, extra="font-weight:bold;")
-        + _pdf_td(_usd_txt(tot_lt) if has_lt else "—", width=58,
-                  extra="font-weight:bold;" + act_bg)
-        + _pdf_td(_usd_txt(tot_st) if has_st else "—", width=58,
-                  extra="font-weight:bold;" + act_bg)
-        + _pdf_td(_usd_txt(tot_inc) if has_inc else "—", width=58,
-                  extra="font-weight:bold;" + act_bg)
-        + _pdf_td(tot_note, width=130, extra="font-weight:bold;")
-        + _pdf_td(_usd_txt(tot_ytd) if has_ytd else "—", width=72, extra="font-weight:bold;")
+        + _row_html({
+            "line": "Equity / net worth",
+            "amt": _usd_txt(computed.get("net_worth")),
+            "est": _usd_txt(computed.get("pnl_estimate")),
+            "lt": _usd_txt(tot_lt) if has_lt else "—",
+            "st": _usd_txt(tot_st) if has_st else "—",
+            "div": _usd_txt(tot_inc) if has_inc else "—",
+            "note": tot_note,
+            "ytd": _usd_txt(tot_ytd) if has_ytd else "—",
+        }, bold=True, equity=True)
         + "</tr>"
     )
     notes_cut = notes[:280] + ("…" if len(notes) > 280 else "")
@@ -1756,36 +1822,26 @@ def _planning_pdf_html(pack: dict) -> str:
         + strategy_html
         + '<table class="sheet">'
         "<colgroup>"
-        '<col width="128" /><col width="24" /><col width="76" />'
-        '<col width="40" /><col width="40" /><col width="56" />'
-        '<col width="58" /><col width="58" /><col width="58" />'
-        '<col width="130" /><col width="72" />'
-        "</colgroup>"
-        "<thead><tr>"
-        "<th align='left' style='text-align:left;width:128pt;'>Line</th>"
-        "<th align='center' style='text-align:center;width:24pt;'>Inv</th>"
-        "<th align='right' style='text-align:right;width:76pt;'>Amount</th>"
-        "<th align='right' style='text-align:right;width:40pt;'>% Tot</th>"
-        "<th align='right' style='text-align:right;width:40pt;'>Yld %</th>"
-        "<th align='right' style='text-align:right;width:56pt;'>P&amp;L est</th>"
-        "<th align='right' style='text-align:right;width:58pt;background-color:#FBF6E8;'>"
-        "LT gain</th>"
-        "<th align='right' style='text-align:right;width:58pt;background-color:#FBF6E8;'>"
-        "ST gain</th>"
-        "<th align='right' style='text-align:right;width:58pt;background-color:#FBF6E8;'>"
-        "Div / int</th>"
-        "<th align='right' style='text-align:right;width:130pt;'>Notes</th>"
-        "<th align='right' style='text-align:right;width:72pt;'>YTD<br/>(unrealized)</th>"
-        "</tr></thead><tbody>"
+        + "".join(f'<col width="{w}" />' for _, w in cols)
+        + "</colgroup><thead><tr>"
+        + "".join(
+            f"<th align='{heads[k][1]}' style='text-align:{heads[k][1]};width:{w}pt;"
+            f"{act_bg if k in act_keys else ''}'>{heads[k][0]}</th>"
+            for k, w in cols
+        )
+        + "</tr></thead><tbody>"
         + "".join(body_rows)
         + "</tbody></table>"
         + notes_html
         + '<div style="margin-top:5pt;font-size:6pt;color:#94a3b8;">'
         "DGA Capital · Confidential — for the intended recipient only. "
         "Not investment advice. LT gain and ST gain are the figures you type. "
-        "Div / int is dividends and interest from the brokerage tax year. "
-        "YTD performance is mark-to-market plus dividends (unrealized).</div>"
-        "</body></html>"
+        "Div / int is dividends and interest from the brokerage tax year."
+        + (
+            " YTD performance is mark-to-market plus dividends (unrealized)."
+            if show_ytd else ""
+        )
+        + "</div></body></html>"
     )
 
 
@@ -1804,7 +1860,13 @@ def _planning_pdf_bytes(pack: dict) -> bytes:
 
 
 @router.get("/api/v2/gp/lp-planning/{lp_id}/pdf")
-def planning_pdf(lp_id: str, request: Request):
+def planning_pdf(
+    lp_id: str,
+    request: Request,
+    pct: str | None = None,
+    yield_on: str | None = None,
+    ytd: str | None = None,
+):
     """GP-only: landscape PDF of the household planning snapshot."""
     claims = _gp_only(request)
     lp_id = (lp_id or "").strip()
@@ -1812,6 +1874,7 @@ def planning_pdf(lp_id: str, request: Request):
         raise HTTPException(status_code=400, detail="lp_id required")
     _assert_demo_lane(claims, _lp_user(lp_id))
     pack = _planning_payload(lp_id)
+    _apply_pdf_columns(pack, pct, yield_on, ytd)
     try:
         pdf = _planning_pdf_bytes(pack)
     except Exception as e:
@@ -1831,6 +1894,9 @@ def planning_pdf(lp_id: str, request: Request):
 class PlanningEmailIn(BaseModel):
     to: str
     subject: str = ""
+    pct: bool | None = None
+    yield_on: bool | None = None
+    ytd: bool | None = None
 
 
 @router.post("/api/v2/gp/lp-planning/{lp_id}/email")
@@ -1851,6 +1917,7 @@ def planning_email(lp_id: str, request: Request, body: PlanningEmailIn):
     if not valid:
         raise HTTPException(status_code=400, detail="A valid recipient email is required.")
     pack = _planning_payload(lp_id)
+    _apply_pdf_columns(pack, body.pct, body.yield_on, body.ytd)
     try:
         pdf = _planning_pdf_bytes(pack)
     except Exception as e:
