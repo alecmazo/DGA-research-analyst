@@ -30,7 +30,11 @@ type PlanRow = {
   commitment?: number | null
   yield_pct_live?: number | null
   capital_gains?: number | null
+  capital_gains_lt?: number | null
+  capital_gains_st?: number | null
   capital_gains_live?: number | null
+  income_actual?: number | null
+  income_live?: number | null
   realized_na?: boolean
   dividends_ytd?: number | null
 }
@@ -45,6 +49,9 @@ type Computed = {
   pnl_actual: number | null
   ytd_performance: number | null
   capital_gains: number | null
+  lt_gain: number | null
+  st_gain: number | null
+  div_int: number | null
   annual_expenses: number
   required_generation: number
   total_yield: number
@@ -179,12 +186,6 @@ function rowYield(r: PlanRow): number | null {
   return r.yield_pct_live ?? null
 }
 
-function rowCapitalGains(r: PlanRow): number | null {
-  if (isIraRow(r)) return null
-  if (r.capital_gains != null) return r.capital_gains
-  return r.capital_gains_live ?? null
-}
-
 function rowPnlEst(r: PlanRow): number | null {
   if (r.section === 'long_term' || r.section === 'liability') return null
   if (r.section === 'income') return rowAmount(r)
@@ -201,11 +202,34 @@ function rowYtdPerf(r: PlanRow): number | null {
   return null
 }
 
-/** Taxable P&L actual = realized gains. IRA/Roth/401k are N/A. Primary homes have none. */
-function rowTaxablePnl(r: PlanRow): number | null {
-  if (r.section === 'liability' || r.section === 'long_term') return null
-  if (r.section === 'income') return rowAmount(r)
-  return rowCapitalGains(r)
+type ActualParts = {
+  lt: number | null
+  st: number | null
+  income: number | null
+  unsplit: number | null
+}
+
+/** Taxable actual, in three pieces. IRA/Roth/401k are N/A. Homes have none.
+ *  A single stored P&L actual stays the total: dividends and interest come
+ *  out of it, and the rest stays unsplit until long and short are entered. */
+function actualParts(r: PlanRow): ActualParts {
+  const empty: ActualParts = { lt: null, st: null, income: null, unsplit: null }
+  if (r.section === 'liability' || r.section === 'long_term' || isIraRow(r)) return empty
+  if (r.section === 'income') return { ...empty, income: rowAmount(r) }
+  const income = r.income_actual != null ? r.income_actual : (r.income_live ?? null)
+  const lt = r.capital_gains_lt ?? null
+  const st = r.capital_gains_st ?? null
+  let unsplit: number | null = null
+  if (lt == null && st == null && r.capital_gains != null) {
+    unsplit = r.capital_gains - (income ?? 0)
+  }
+  return { lt, st, income, unsplit }
+}
+
+function partsTotal(p: ActualParts): number | null {
+  const vals = [p.lt, p.st, p.income, p.unsplit].filter((v) => v != null) as number[]
+  if (!vals.length) return null
+  return vals.reduce((s, v) => s + v, 0)
 }
 
 function compute(rows: PlanRow[], expenses: number): Computed {
@@ -216,9 +240,15 @@ function compute(rows: PlanRow[], expenses: number): Computed {
   let invEst = 0
   let invAct = 0
   let capGains = 0
+  let ltTot = 0
+  let stTot = 0
+  let incTot = 0
   let hasEst = false
   let hasAct = false
   let hasCap = false
+  let hasLt = false
+  let hasSt = false
+  let hasInc = false
   for (const r of rows) {
     if (r.hidden) continue
     const amt = rowAmount(r)
@@ -228,29 +258,37 @@ function compute(rows: PlanRow[], expenses: number): Computed {
     }
     if (r.section === 'income') {
       income += amt
-      const cg = rowTaxablePnl(r)
-      if (cg != null) {
-        capGains += cg
-        hasCap = true
+    } else {
+      assets += amt
+      if (r.include_in_investments) investable += amt
+      const est = rowPnlEst(r)
+      if (est != null) {
+        invEst += est
+        hasEst = true
       }
-      continue
+      const ytd = rowYtdPerf(r)
+      if (ytd != null) {
+        invAct += ytd
+        hasAct = true
+      }
     }
-    assets += amt
-    if (r.include_in_investments) investable += amt
-    const est = rowPnlEst(r)
-    if (est != null) {
-      invEst += est
-      hasEst = true
-    }
-    const ytd = rowYtdPerf(r)
-    if (ytd != null) {
-      invAct += ytd
-      hasAct = true
-    }
-    const cg = rowTaxablePnl(r)
+    const p = actualParts(r)
+    const cg = partsTotal(p)
     if (cg != null) {
       capGains += cg
       hasCap = true
+    }
+    if (p.lt != null || p.unsplit != null) {
+      ltTot += (p.lt ?? 0) + (p.unsplit ?? 0)
+      hasLt = true
+    }
+    if (p.st != null) {
+      stTot += p.st
+      hasSt = true
+    }
+    if (p.income != null) {
+      incTot += p.income
+      hasInc = true
     }
   }
   const required = Math.max(0, expenses - income)
@@ -265,6 +303,9 @@ function compute(rows: PlanRow[], expenses: number): Computed {
     pnl_actual: hasCap ? capGains : null,
     ytd_performance: hasAct ? invAct : null,
     capital_gains: hasCap ? capGains : null,
+    lt_gain: hasLt ? ltTot : null,
+    st_gain: hasSt ? stTot : null,
+    div_int: hasInc ? incTot : null,
     annual_expenses: expenses,
     required_generation: required,
     total_yield: invMark + income,
@@ -494,6 +535,10 @@ export function LpPlanning() {
           link_id: null,
           hidden: false,
           amount_override: null,
+          capital_gains: null,
+          capital_gains_lt: null,
+          capital_gains_st: null,
+          income_actual: null,
         },
       ]
     })
@@ -531,6 +576,9 @@ export function LpPlanning() {
           hidden: r.hidden,
           amount_override: r.amount_override,
           capital_gains: r.capital_gains,
+          capital_gains_lt: r.capital_gains_lt,
+          capital_gains_st: r.capital_gains_st,
+          income_actual: r.income_actual,
         })),
       }
       const d = await api<{
@@ -890,8 +938,10 @@ export function LpPlanning() {
                   <col />
                   {showPctTot ? <col /> : null}
                   <col className={styles.colYield} />
-                  <col className={styles.colPnl} />
-                  <col className={styles.colPnlAct} />
+                  <col />
+                  <col className={styles.colAct} />
+                  <col className={styles.colAct} />
+                  <col className={styles.colAct} />
                   <col />
                   <col className={styles.colYtd} />
                   <col />
@@ -927,8 +977,10 @@ export function LpPlanning() {
                       </th>
                     )}
                     <th className={styles.colYield}>Yield %</th>
-                    <th className={styles.colPnl}>P&amp;L est</th>
-                    <th className={styles.colPnlAct}>P&amp;L actual</th>
+                    <th>P&amp;L est</th>
+                    <th className={styles.colAct}>LT gain</th>
+                    <th className={styles.colAct}>ST gain</th>
+                    <th className={styles.colAct}>Div / int</th>
                     <th>Notes</th>
                     <th className={styles.colYtd}>
                       YTD performance
@@ -967,11 +1019,15 @@ export function LpPlanning() {
                     <td style={{ textAlign: 'right' }}>{fmtUsd(totals.total_assets)}</td>
                     {showPctTot && <td className={styles.cellMuted}>100%</td>}
                     <td />
-                    <td className={`${styles.numAlign} ${styles.colPnl}`}>
-                      {fmtUsd(totals.pnl_estimate)}
+                    <td className={styles.numAlign}>{fmtUsd(totals.pnl_estimate)}</td>
+                    <td className={`${styles.numAlign} ${styles.colAct}`}>
+                      {fmtUsd(totals.lt_gain)}
                     </td>
-                    <td className={`${styles.numAlign} ${styles.colPnlAct}`}>
-                      {fmtUsd(totals.pnl_actual)}
+                    <td className={`${styles.numAlign} ${styles.colAct}`}>
+                      {fmtUsd(totals.st_gain)}
+                    </td>
+                    <td className={`${styles.numAlign} ${styles.colAct}`}>
+                      {fmtUsd(totals.div_int)}
                     </td>
                     <td className={styles.cellMuted}>
                       {totals.other_income ? '(Income ytd)' : ''}
@@ -987,8 +1043,10 @@ export function LpPlanning() {
                     </td>
                     {showPctTot && <td />}
                     <td />
-                    <td className={styles.colPnl} />
-                    <td className={styles.colPnlAct} />
+                    <td />
+                    <td className={styles.colAct} />
+                    <td className={styles.colAct} />
+                    <td className={styles.colAct} />
                     <td />
                     <td />
                     <td />
@@ -997,7 +1055,7 @@ export function LpPlanning() {
                     <td>Equity / net worth</td>
                     <td />
                     <td style={{ textAlign: 'right' }}>{fmtUsd(totals.net_worth)}</td>
-                    <td colSpan={showPctTot ? 7 : 6} className={styles.cellMuted} style={{ textAlign: 'left' }}>
+                    <td colSpan={showPctTot ? 9 : 8} className={styles.cellMuted} style={{ textAlign: 'left' }}>
                       Investable {fmtUsd(totals.investable)} · other income{' '}
                       {fmtUsd(totals.other_income)} · expenses{' '}
                       {fmtUsd(totals.annual_expenses)}
@@ -1266,7 +1324,7 @@ function SectionBlock(props: {
   return (
     <>
       <tr className={`${styles.secRow} ${props.sec.cls}`}>
-        <td colSpan={props.showPctTot ? 10 : 9}>
+        <td colSpan={props.showPctTot ? 12 : 11}>
           {props.sec.label}
           <span style={{ fontWeight: 600, marginLeft: 10, textTransform: 'none' }}>
             {fmtUsd(props.subtotal)}
@@ -1293,7 +1351,7 @@ function SectionBlock(props: {
                 ? { cls: `${styles.badge} ${styles.badgeFund}`, text: 'FUND' }
                 : null
         const ytdPerf = rowYtdPerf(r)
-        const taxPnl = rowTaxablePnl(r)
+        const parts = actualParts(r)
         const est = rowPnlEst(r)
         return (
           <tr key={r.id} className={r.hidden ? styles.hiddenRow : undefined}>
@@ -1359,23 +1417,56 @@ function SectionBlock(props: {
                 />
               )}
             </td>
-            <td className={`${styles.numAlign} ${styles.colPnl}`}>
-              {est == null ? '' : fmtUsd(est)}
-            </td>
-            <td className={`${styles.numAlign} ${styles.colPnlAct}`}>
-              {r.section === 'liability' || r.section === 'long_term' ? (
+            <td className={styles.numAlign}>{est == null ? '' : fmtUsd(est)}</td>
+            <td className={`${styles.numAlign} ${styles.colAct}`}>
+              {r.section === 'liability' || r.section === 'long_term' || r.section === 'income' ? (
                 ''
-              ) : r.section === 'income' ? (
-                fmtUsd(taxPnl)
               ) : isIraRow(r) ? (
                 <span className={styles.cellMuted} title="IRA/Roth — not a taxable event">
                   N/A
                 </span>
+              ) : parts.unsplit != null && parts.unsplit !== 0 ? (
+                <span
+                  className={styles.actFig}
+                  title="Combined gains from the old P&L actual. Type long-term and short-term to replace it."
+                >
+                  {fmtUsd(parts.unsplit)}
+                  <em className={styles.actTag}>unsplit</em>
+                </span>
               ) : (
                 <NumCell
-                  value={taxPnl}
-                  onChange={(v) => props.onPatch(r.id, { capital_gains: v })}
-                  placeholder="taxable"
+                  value={parts.lt}
+                  onChange={(v) => props.onPatch(r.id, { capital_gains_lt: v })}
+                />
+              )}
+            </td>
+            <td className={`${styles.numAlign} ${styles.colAct}`}>
+              {r.section === 'liability' ||
+              r.section === 'long_term' ||
+              r.section === 'income' ||
+              isIraRow(r) ? (
+                ''
+              ) : (
+                <NumCell
+                  value={parts.st}
+                  onChange={(v) => props.onPatch(r.id, { capital_gains_st: v })}
+                />
+              )}
+            </td>
+            <td className={`${styles.numAlign} ${styles.colAct}`}>
+              {r.section === 'liability' || r.section === 'long_term' || isIraRow(r) ? (
+                ''
+              ) : r.section === 'income' || (r.income_actual == null && r.income_live != null) ? (
+                <span
+                  className={styles.actFig}
+                  title="Dividends and interest from the brokerage this year"
+                >
+                  {parts.income == null ? '' : fmtUsd(parts.income)}
+                </span>
+              ) : (
+                <NumCell
+                  value={parts.income}
+                  onChange={(v) => props.onPatch(r.id, { income_actual: v })}
                 />
               )}
             </td>

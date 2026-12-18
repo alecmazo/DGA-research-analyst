@@ -235,7 +235,7 @@
   width: 100%;
   border-collapse: collapse;
   font-size: 12px;
-  min-width: 980px;
+  min-width: 1120px;
 }
 
 .table th {
@@ -280,62 +280,31 @@
   width: 150px;
 }
 
-.colPnl,
-.table th.colPnl,
-.table td.colPnl,
-.tot td.colPnl {
-  background: #fff1c9;
-  color: #0a1628;
+.colAct,
+.table th.colAct,
+.table td.colAct,
+.tot td.colAct {
+  background: rgba(201, 162, 39, 0.1);
 }
 
-.colPnlAct,
-.table th.colPnlAct,
-.table td.colPnlAct,
-.tot td.colPnlAct {
-  background: #ffe08a;
-  color: #0a1628;
+.table th.colAct {
+  background: rgba(201, 162, 39, 0.16);
 }
 
-.table th.colPnl,
-.table th.colPnlAct {
-  font-size: 11px;
-  letter-spacing: 0.07em;
-  border-bottom: 2px solid #c9a227;
-  box-shadow: inset 0 3px 0 #c9a227;
+.actFig {
+  display: block;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
-.table td.colPnl,
-.table td.colPnlAct,
-.tot td.colPnl,
-.tot td.colPnlAct {
-  font-weight: 800;
-  font-size: 14px;
-}
-
-.table td.colPnlAct,
-.tot td.colPnlAct {
-  font-size: 15px;
-}
-
-.colPnl .num,
-.colPnlAct .num {
-  font-weight: 800;
-  font-size: 14.5px;
-  color: #0a1628;
-  background: transparent;
-  border-color: transparent;
-}
-
-.colPnlAct .num {
-  font-size: 15.5px;
-}
-
-.colPnl .num:hover,
-.colPnl .num:focus,
-.colPnlAct .num:hover,
-.colPnlAct .num:focus {
-  background: #fff;
-  border-color: #c9a227;
+.actTag {
+  display: block;
+  text-align: right;
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
 }
 
 .table th.colYtd {

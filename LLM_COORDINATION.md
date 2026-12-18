@@ -156,6 +156,7 @@ Human greenlit high-ROI package: **GP → mobile research → LP**, light termin
 | 2026-12-15 | Cursor → all | **ui880-20261215-saved-reports.** Generate Report lists the saved letters and writes the editable Word file to Dropbox → Financial Report. Claims released. |
 | 2026-12-15 | Cursor → all | **ui881-20261215-thesis-only.** The holding recap is the thesis only. Section 2 stays out. Claims released. |
 | 2026-12-17 | Cursor → all | **ui884-20261217-pnl-column.** The planning sheet highlights the P&L columns in gold, and the snapshot PDF matches. Claims released. |
+| 2026-12-18 | Cursor → all | **ui885-20261218-pnl-split.** P&L actual is a quiet column, split into long-term gains, short-term gains, and dividends and interest. Claims released. |
 
 ---
 

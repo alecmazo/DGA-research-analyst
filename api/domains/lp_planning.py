@@ -118,6 +118,9 @@ def _blank_row(section: str, label: str, **extra) -> dict:
         "hidden": bool(extra.get("hidden", False)),
         "amount_override": extra.get("amount_override"),
         "capital_gains": extra.get("capital_gains"),
+        "capital_gains_lt": extra.get("capital_gains_lt"),
+        "capital_gains_st": extra.get("capital_gains_st"),
+        "income_actual": extra.get("income_actual"),
     }
 
 
@@ -155,6 +158,9 @@ def _sanitize_row(raw: dict) -> dict | None:
         "hidden": bool(raw.get("hidden", False)),
         "amount_override": _f(raw.get("amount_override")),
         "capital_gains": _f(raw.get("capital_gains")),
+        "capital_gains_lt": _f(raw.get("capital_gains_lt")),
+        "capital_gains_st": _f(raw.get("capital_gains_st")),
+        "income_actual": _f(raw.get("income_actual")),
     }
 
 
@@ -658,6 +664,29 @@ def _live_books(user: dict) -> dict:
                 except Exception:
                     conn.rollback()
 
+            income_by: dict[str, float] = {}
+            if acct_fids:
+                try:
+                    cur.execute(
+                        """
+                        SELECT a.fund_id::text AS fid,
+                               COALESCE(SUM(t.dividends), 0)
+                             + COALESCE(SUM(t.substitute_dividends), 0)
+                             + COALESCE(SUM(t.stock_dividends), 0)
+                             + COALESCE(SUM(t.interest), 0) AS income
+                          FROM snaptrade_tax_ytd t
+                          JOIN snaptrade_accounts a ON a.account_id = t.account_id
+                         WHERE a.fund_id::text = ANY(%s)
+                           AND t.year = %s
+                         GROUP BY a.fund_id
+                        """,
+                        (acct_fids, datetime.now(timezone.utc).year),
+                    )
+                    for r in cur.fetchall():
+                        income_by[str(r["fid"])] = float(r["income"] or 0)
+                except Exception:
+                    conn.rollback()
+
             for a in acct_rows:
                 fid = str(a["id"])
                 snap = snaps.get(fid) or {}
@@ -715,6 +744,7 @@ def _live_books(user: dict) -> dict:
                     "pnl_ytd": pnl,
                     "dividends_ytd": div_ytd,
                     "capital_gains_live": None if ira else cap_gains,
+                    "income_live": None if ira else income_by.get(fid, div_ytd),
                     "realized_na": ira,
                     "cash_mv": cash_mv,
                     "yield_pct_live": yield_live,
@@ -941,17 +971,41 @@ def _row_ytd_perf(r: dict) -> float | None:
     return None
 
 
-def _row_taxable(r: dict) -> float | None:
+def _actual_parts(r: dict) -> dict:
+    """Long-term gains, short-term gains, and dividends/interest.
+
+    A stored P&L actual that was one number stays the total. Dividends and
+    interest come out of it. What remains is unsplit gains until long and
+    short are entered. An IRA has no taxable actual.
+    """
+    empty = {"lt": None, "st": None, "income": None, "unsplit": None}
     if r.get("section") in ("liability", "long_term"):
-        return None
+        return empty
     if r.get("section") == "income":
-        return _row_amount(r)
+        return {**empty, "income": _row_amount(r)}
     if r.get("realized_na") or _is_ira_name(r.get("label") or ""):
+        return empty
+    income = _f(r.get("income_actual"))
+    if income is None:
+        income = _f(r.get("income_live"))
+    lt = _f(r.get("capital_gains_lt"))
+    st = _f(r.get("capital_gains_st"))
+    unsplit = None
+    if lt is None and st is None and _f(r.get("capital_gains")) is not None:
+        unsplit = round(_f(r.get("capital_gains")) - (income or 0.0), 2)
+    return {"lt": lt, "st": st, "income": income, "unsplit": unsplit}
+
+
+def _parts_total(parts: dict) -> float | None:
+    vals = [parts.get(k) for k in ("lt", "st", "income", "unsplit")]
+    nums = [v for v in vals if v is not None]
+    if not nums:
         return None
-    ov = _f(r.get("capital_gains"))
-    if ov is not None:
-        return ov
-    return _f(r.get("capital_gains_live"))
+    return round(sum(nums), 2)
+
+
+def _row_taxable(r: dict) -> float | None:
+    return _parts_total(_actual_parts(r))
 
 
 def _compute(rows: list[dict], expenses: float) -> dict:
@@ -1065,6 +1119,7 @@ def _merge(saved: dict | None, live: dict, user: dict) -> dict:
             "capital_gains_live": acct.get("capital_gains_live"),
             "realized_na": bool(acct.get("realized_na")),
             "dividends_ytd": acct.get("dividends_ytd"),
+            "income_live": acct.get("income_live"),
             "cash_mv": acct.get("cash_mv"),
         }
         return row_live
@@ -1532,15 +1587,22 @@ def _planning_pdf_html(pack: dict) -> str:
     )
     body_rows = []
     vis = [r for r in (snap.get("rows") or []) if not r.get("hidden")]
-    tot_tax = 0.0
-    has_tax = False
+    tot_lt = tot_st = tot_inc = 0.0
+    has_lt = has_st = has_inc = False
     tot_ytd = 0.0
     has_ytd = False
+    act_bg = "background-color:#FBF6E8;"
     for r in vis:
-        t = _row_taxable(r)
-        if t is not None:
-            tot_tax += t
-            has_tax = True
+        parts = _actual_parts(r)
+        if parts["lt"] is not None or parts["unsplit"] is not None:
+            tot_lt += (parts["lt"] or 0.0) + (parts["unsplit"] or 0.0)
+            has_lt = True
+        if parts["st"] is not None:
+            tot_st += parts["st"]
+            has_st = True
+        if parts["income"] is not None:
+            tot_inc += parts["income"]
+            has_inc = True
         y = _row_ytd_perf(r)
         if y is not None:
             tot_ytd += y
@@ -1570,7 +1632,7 @@ def _planning_pdf_html(pack: dict) -> str:
             continue
         sub = sum(_row_amount(r) for r in chunk)
         body_rows.append(
-            f'<tr><td colspan="9" style="background-color:#E8F6FA;font-weight:bold;'
+            f'<tr><td colspan="11" style="background-color:#E8F6FA;font-weight:bold;'
             f'font-size:6.5pt;letter-spacing:0.4pt;text-transform:uppercase;'
             f'color:#0A1628;padding:2pt 5pt;">{_html.escape(label)}'
             f' &nbsp; {_usd_txt(sub)}</td></tr>'
@@ -1579,15 +1641,20 @@ def _planning_pdf_html(pack: dict) -> str:
             amt = _row_amount(r)
             yld = _row_yield(r)
             est = _row_pnl_est(r)
-            tax = _row_taxable(r)
+            parts = _actual_parts(r)
             ytd = _row_ytd_perf(r)
             ira = bool(r.get("realized_na") or _is_ira_name(r.get("label") or ""))
             if r.get("section") in ("liability", "long_term"):
-                tax_s = ""
+                lt_s = st_s = inc_s = ""
             elif ira and r.get("section") != "income":
-                tax_s = "N/A"
+                lt_s, st_s, inc_s = "N/A", "", ""
             else:
-                tax_s = _usd_txt(tax) if tax is not None else ""
+                if parts["unsplit"] is not None and abs(parts["unsplit"]) >= 0.005:
+                    lt_s = f"{_usd_txt(parts['unsplit'])} unsplit"
+                else:
+                    lt_s = _usd_txt(parts["lt"]) if parts["lt"] is not None else ""
+                st_s = _usd_txt(parts["st"]) if parts["st"] is not None else ""
+                inc_s = _usd_txt(parts["income"]) if parts["income"] is not None else ""
             ytd_s = ""
             if ytd is not None:
                 ytd_s = _usd_txt(ytd)
@@ -1603,9 +1670,7 @@ def _planning_pdf_html(pack: dict) -> str:
                 else ""
             )
             est_s = _usd_txt(est) if est is not None else ""
-            pnl_est = "background-color:#FFF1C9;color:#0A1628;font-weight:bold;"
-            pnl_act = "background-color:#FFE08A;color:#0A1628;font-weight:bold;"
-            note = _pdf_wrap(r.get("notes") or "", 26)
+            note = _pdf_wrap(r.get("notes") or "", 22)
             lab = _pdf_wrap(r.get("label") or "", 22)
             ytd_html = ytd_s.replace(" (", "<br/>(") if " (" in ytd_s else ytd_s
             body_rows.append(
@@ -1615,10 +1680,12 @@ def _planning_pdf_html(pack: dict) -> str:
                 + _pdf_td(_usd_txt(amt), width=76)
                 + _pdf_td(pct_s, width=40)
                 + _pdf_td(yld_s, width=40)
-                + _pdf_td(est_s, width=68, extra=pnl_est)
-                + _pdf_td(tax_s, width=76, extra=pnl_act)
-                + _pdf_td(note, width=168)
-                + _pdf_td(ytd_html, width=120)
+                + _pdf_td(est_s, width=56)
+                + _pdf_td(lt_s, width=58, extra=act_bg)
+                + _pdf_td(st_s, width=58, extra=act_bg)
+                + _pdf_td(inc_s, width=58, extra=act_bg)
+                + _pdf_td(note, width=130)
+                + _pdf_td(ytd_html, width=72)
                 + "</tr>"
             )
     tot_note = _pdf_wrap("(Income ytd)" if _f(computed.get("other_income")) else "", 26)
@@ -1629,12 +1696,15 @@ def _planning_pdf_html(pack: dict) -> str:
         + _pdf_td(_usd_txt(computed.get("net_worth")), width=76, extra="font-weight:bold;")
         + _pdf_td("", width=40)
         + _pdf_td("", width=40)
-        + _pdf_td(_usd_txt(computed.get("pnl_estimate")), width=68,
-                  extra="font-weight:bold;background-color:#FFF1C9;color:#0A1628;")
-        + _pdf_td(_usd_txt(tot_tax) if has_tax else "—", width=76,
-                  extra="font-weight:bold;background-color:#FFE08A;color:#0A1628;")
-        + _pdf_td(tot_note, width=168, extra="font-weight:bold;")
-        + _pdf_td(_usd_txt(tot_ytd) if has_ytd else "—", width=120, extra="font-weight:bold;")
+        + _pdf_td(_usd_txt(computed.get("pnl_estimate")), width=56, extra="font-weight:bold;")
+        + _pdf_td(_usd_txt(tot_lt) if has_lt else "—", width=58,
+                  extra="font-weight:bold;" + act_bg)
+        + _pdf_td(_usd_txt(tot_st) if has_st else "—", width=58,
+                  extra="font-weight:bold;" + act_bg)
+        + _pdf_td(_usd_txt(tot_inc) if has_inc else "—", width=58,
+                  extra="font-weight:bold;" + act_bg)
+        + _pdf_td(tot_note, width=130, extra="font-weight:bold;")
+        + _pdf_td(_usd_txt(tot_ytd) if has_ytd else "—", width=72, extra="font-weight:bold;")
         + "</tr>"
     )
     notes_cut = notes[:280] + ("…" if len(notes) > 280 else "")
@@ -1674,8 +1744,9 @@ def _planning_pdf_html(pack: dict) -> str:
         + '<table class="sheet">'
         "<colgroup>"
         '<col width="128" /><col width="24" /><col width="76" />'
-        '<col width="40" /><col width="40" /><col width="68" />'
-        '<col width="76" /><col width="168" /><col width="120" />'
+        '<col width="40" /><col width="40" /><col width="56" />'
+        '<col width="58" /><col width="58" /><col width="58" />'
+        '<col width="130" /><col width="72" />'
         "</colgroup>"
         "<thead><tr>"
         "<th align='left' style='text-align:left;width:128pt;'>Line</th>"
@@ -1683,19 +1754,24 @@ def _planning_pdf_html(pack: dict) -> str:
         "<th align='right' style='text-align:right;width:76pt;'>Amount</th>"
         "<th align='right' style='text-align:right;width:40pt;'>% Tot</th>"
         "<th align='right' style='text-align:right;width:40pt;'>Yld %</th>"
-        "<th align='right' style='text-align:right;width:68pt;background-color:#FFF1C9;"
-        "color:#0A1628;font-weight:bold;'>P&amp;L est</th>"
-        "<th align='right' style='text-align:right;width:76pt;background-color:#FFE08A;"
-        "color:#0A1628;font-weight:bold;'>P&amp;L actual</th>"
-        "<th align='right' style='text-align:right;width:168pt;'>Notes</th>"
-        "<th align='right' style='text-align:right;width:120pt;'>YTD<br/>(unrealized)</th>"
+        "<th align='right' style='text-align:right;width:56pt;'>P&amp;L est</th>"
+        "<th align='right' style='text-align:right;width:58pt;background-color:#FBF6E8;'>"
+        "LT gain</th>"
+        "<th align='right' style='text-align:right;width:58pt;background-color:#FBF6E8;'>"
+        "ST gain</th>"
+        "<th align='right' style='text-align:right;width:58pt;background-color:#FBF6E8;'>"
+        "Div / int</th>"
+        "<th align='right' style='text-align:right;width:130pt;'>Notes</th>"
+        "<th align='right' style='text-align:right;width:72pt;'>YTD<br/>(unrealized)</th>"
         "</tr></thead><tbody>"
         + "".join(body_rows)
         + "</tbody></table>"
         + notes_html
         + '<div style="margin-top:5pt;font-size:6pt;color:#94a3b8;">'
         "DGA Capital · Confidential — for the intended recipient only. "
-        "Not investment advice. P&amp;L actual is the taxable realized event; "
+        "Not investment advice. LT gain and ST gain are realized capital gains. "
+        "Div / int is dividends and interest. A figure marked unsplit is the "
+        "prior combined P&amp;L actual after dividends and interest. "
         "YTD performance is mark-to-market plus dividends (unrealized).</div>"
         "</body></html>"
     )
@@ -1814,6 +1890,9 @@ class PlanningRowIn(BaseModel):
     hidden: bool = False
     amount_override: float | None = None
     capital_gains: float | None = None
+    capital_gains_lt: float | None = None
+    capital_gains_st: float | None = None
+    income_actual: float | None = None
 
 
 class PlanningPut(BaseModel):

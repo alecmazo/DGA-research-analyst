@@ -461,6 +461,7 @@ same repo is worked on the Mac mini at home, a laptop, and Railway deploys.
 | **Index drawdowns** | **`ui882-20261216-index-drawdowns`** | Desk card counts how many S&P 500, Nasdaq-100, Dow 30 and Russell 2000 names closed 0–10% through more than 60% below this year's high. Refresh recomputes in the background. |
 | **Combs-Buffett** | **`ui883-20261216-combs-buffett`** | The Munger page keeps a Combs-Buffett card from the Dec 15 Invest Like the Best conversation. |
 | **P&L column** | **`ui884-20261217-pnl-column`** | The planning sheet paints P&amp;L est and P&amp;L actual in gold so those numbers are the first thing on the page. The snapshot PDF uses the same wash. |
+| **P&L split** | **`ui885-20261218-pnl-split`** | P&amp;L est is back to the sheet's type. P&amp;L actual is a quiet highlight, split into long-term gains, short-term gains, and dividends and interest. |
 | **Railway Pro** | (hosting, no build bump) | Workspace is Pro as of 2026-10-22, upgraded from Hobby. Single-process start and malloc trim stay. |
 | **Mobile Markets news** | phone OTA `mobile-ui32-markets-news-20261015` (no WEB_BUILD_VERSION bump) | Earnings and Market Wire moved from Research to Markets. Daily Brief removed from Markets. Market Pulse is GET /api/market/pulse (Yahoo/Google RSS, no LLM), ranked by |day %|. Desktop unchanged. |
 | **Mobile podcasts** | phone OTA `mobile-ui33-podcast-shows-20261026` (no WEB_BUILD_VERSION bump) | The phone player has DGA HiTech and Systems Over Goals Daily. Each episode plays its own file. Daily rows show the episode title. |
@@ -671,4 +672,4 @@ On This Mac, the card under Compare builds a ten-name book from saved local note
 - UI: Saved Reports `vN` / Δ pills; report modal delta banner + thesis timeline; Financials Value Rank spark from `ticker_metric_snapshots`.
 - APIs: `GET /api/report/{ticker}/history`, `GET /api/report/{ticker}/version/{id}`.
 
-*Last updated: 2026-12-17 · Agent: Cursor · Built: `ui884-20261217-pnl-column` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui885-YYYYMMDD-slug`*
+*Last updated: 2026-12-18 · Agent: Cursor · Built: `ui885-20261218-pnl-split` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui886-YYYYMMDD-slug`*
