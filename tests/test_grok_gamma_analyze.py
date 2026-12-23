@@ -182,6 +182,10 @@ def test_failed_analyze_files_an_auto_ticket():
     src = (ROOT / "api" / "server.py").read_text(encoding="utf-8")
     assert "def _analyze_auto_ticket" in src
     assert "clear_analyze_auto_log" in src
+    tickets = (ROOT / "api" / "domains" / "support_tickets.py").read_text(encoding="utf-8")
+    clear = tickets.split("def clear_analyze_auto_log")[1].split("def ")[0]
+    assert "provider" in clear
+    assert "context_json->>'provider'" in clear
     assert "file_analyze_auto_log" in src
     tickets = (ROOT / "api" / "domains" / "support_tickets.py").read_text(encoding="utf-8")
     assert "AUTO_ANALYZE_" in tickets
@@ -224,9 +228,12 @@ def test_grok_long_think_is_not_a_failed_report():
     # No pulse and no words for the whole cap: stop, but that is not the 480s wall.
     assert analyst.grok_still_working(480, 0, 480, 480, 1080) is True
     assert analyst.grok_still_working(1080, 0, 1080, 1080, 1080) is False
-    # Words arriving: a quiet stretch stops; a live write does not.
+    # Words arriving: a live write does not stop.
     assert analyst.grok_still_working(200, 5000, 1, 5, 1080) is True
-    assert analyst.grok_still_working(200, 5000, 1, 130, 1080) is False
+    # Report words paused, but reasoning pulsed a second ago: still writing.
+    assert analyst.grok_still_working(200, 5000, 1, 130, 1080) is True
+    # No new words and no reasoning pulse: the stream is done.
+    assert analyst.grok_still_working(200, 5000, 130, 130, 1080) is False
 
 
 def test_headlines_sort_newest_first():

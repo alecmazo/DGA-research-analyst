@@ -8641,9 +8641,15 @@ def grok_still_working(
     elapsed = float(elapsed)
     timeout_s = float(timeout_s)
     if int(chars) >= 200:
-        if float(since_write) >= 120:
-            return False
-        return elapsed < timeout_s
+        # Report words can pause while Grok reasons about the next section.
+        # A reasoning pulse means that pause is still the same call. The old
+        # 120s word gap treated the pause as a dead stream and threw the
+        # partial report away (TGT: Grok empty, Claude finished).
+        if float(since_write) < 120:
+            return elapsed < timeout_s
+        if float(since_pulse) < 30:
+            return elapsed < timeout_s
+        return False
     if float(since_pulse) < 30:
         return elapsed < timeout_s + 180
     return elapsed < timeout_s
@@ -8875,7 +8881,9 @@ def call_grok(system_prompt: str, user_content: str,
     # grok-4.7 cannot turn reasoning off. Normal = API medium.
     # Settings → Models overrides this. Low is faster; high thinks longer.
     effort = get_grok_report_effort()
-    max_out = int(os.environ.get("GROK_REPORT_MAX_TOKENS") or "12000")
+    # A full note with the Munger tail runs past 12k tokens. TGT's Claude
+    # note was 48k characters; the old 12k cap cut Grok off before the end.
+    max_out = int(os.environ.get("GROK_REPORT_MAX_TOKENS") or "20000")
     max_out = max(4000, min(max_out, 20000))
     # A full filing can reason for several minutes before the first report
     # word. Switching earlier than that threw away a finished note. Past this
@@ -9607,6 +9615,7 @@ def call_llm_with_heartbeat(
             if chunk:
                 box["chars"] = int(box.get("chars") or 0) + len(chunk)
                 box["pulse"] = time.time()
+                box.setdefault("parts", []).append(chunk)
             if on_delta is not None:
                 try:
                     on_delta(chunk)
@@ -9663,6 +9672,16 @@ def call_llm_with_heartbeat(
         since_pulse = now - float(box.get("pulse") or t0)
         if prov_l == "grok":
             if not grok_still_working(elapsed, chars, since_pulse, idle, timeout_s):
+                partial = "".join(box.get("parts") or [])
+                if len(partial.strip()) >= 800:
+                    # Keep the words already written. analyze_ticker continues
+                    # a short note instead of saving nothing.
+                    print(
+                        f"   [grok] stream quiet at {len(partial):,} chars — "
+                        "keeping the partial report",
+                        flush=True,
+                    )
+                    return partial
                 if chars >= 200:
                     raise TimeoutError(
                         f"Grok stopped writing for {int(idle)}s at {chars:,} "

@@ -50,7 +50,18 @@ def test_list_reports_sql_skips_valuation_json():
     assert "_quote_from_current_session" in fill
     assert "_batch_quotes_fast" not in fill
     assert "_reports_attach_store_prices(out)" in fn
-    assert 'WEB_BUILD_VERSION = "ui890-20261218-card-order"' in src
+    assert 'WEB_BUILD_VERSION = "ui891-20261223-accounts-grok"' in src
+
+
+def test_accounts_overview_marks_without_yahoo():
+    fn = _fn_src(ROOT / "api/server.py", "lp_me_overview")
+    nav = _fn_src(ROOT / "api/server.py", "_bulk_fund_market_nav")
+    assert "_positions_snap_marks(" in fn
+    assert "_positions_quote_book(" in fn
+    assert "_fetch_prices(" not in fn
+    assert "batch_quotes(" not in fn
+    assert "prices: dict | None = None" in nav
+    assert "if prices is None:" in nav
 
 
 def test_positions_use_newest_print_not_yahoo():
@@ -63,6 +74,7 @@ def test_positions_use_newest_print_not_yahoo():
     assert "yf.Ticker" not in fn
     assert "LIKE" not in marks.split("cur.execute", 1)[1]
     assert "holdings_json" in marks
+    assert "%s::uuid[]" in marks
     assert "_resolve_ticker_alias" in fill
     assert "_quote_from_current_session" in fill
     assert "_db_quotes(want, max_age_s=None)" in fill
@@ -202,7 +214,7 @@ def test_mobile_home_is_cheap_bootstrap():
     assert "daily_brief" not in body.lower()
     assert "latest_scan" not in body.lower()
     src = (ROOT / "api/server.py").read_text(encoding="utf-8")
-    assert 'WEB_BUILD_VERSION = "ui890-20261218-card-order"' in src
+    assert 'WEB_BUILD_VERSION = "ui891-20261223-accounts-grok"' in src
     assert "if (not lite) and _wl_left()" in wl
 
 

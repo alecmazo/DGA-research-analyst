@@ -673,12 +673,14 @@ def _fund_market_nav(cur, fid: str) -> float:
     return round(total, 2)
 
 
-def _bulk_fund_market_nav(cur, fids: list) -> dict:
+def _bulk_fund_market_nav(cur, fids: list, prices: dict | None = None) -> dict:
     """Return {fund_id_str: nav_float} for all fund IDs in one SQL query.
 
     Prices are assumed to be already warmed in _price_cache via a preceding
     _fetch_prices() call.  Falls back to cost-basis per position when a live
     price is unavailable.  Much faster than calling _fund_market_nav() in a loop.
+    Pass ``prices`` to skip the live quote batch. The Accounts list does that
+    and marks the book from the quote store and the Fidelity sync.
     """
     if not fids:
         return {}
@@ -699,7 +701,8 @@ def _bulk_fund_market_nav(cur, fids: list) -> dict:
 
     # Collect all symbols so we can do ONE price fetch for the whole batch
     all_syms = list({r["symbol"] for r in rows if r["symbol"]})
-    prices   = _fetch_prices(all_syms)
+    if prices is None:
+        prices = _fetch_prices(all_syms)
 
     totals: dict = {}
     for r in rows:
@@ -5451,17 +5454,33 @@ def lp_me_overview(request: Request):
                 except Exception:
                     pass
 
-            # ── Single yfinance batch call for everything ──
-            if all_syms_set:
+            # Accounts list must paint from marks already on hand. A live
+            # Yahoo batch for the open book (preferreds Yahoo is slow on,
+            # warrants it does not list) held this response for tens of
+            # seconds. Same rule as the positions page: store print or the
+            # Fidelity last, and cost basis only when neither has a price.
+            book_px: dict = {}
+            try:
+                snap_ids = [f["id"] for f in fund_rows] + [a["id"] for a in acct_rows]
+                snap_px, snap_as_of = _positions_snap_marks(cur, snap_ids)
+                quoted = _positions_quote_book(list(all_syms_set), snap_px, snap_as_of)
+                for sym, row in (quoted or {}).items():
+                    if row and row.get("price") is not None:
+                        book_px[sym] = row.get("price")
+            except Exception as e:
+                print(f"[overview] stored marks: {e!s:.140}", flush=True)
                 try:
-                    _fetch_prices(list(all_syms_set))
+                    conn.rollback()
                 except Exception:
                     pass
+            for sym in all_syms_set:
+                if _is_par_cash_symbol(sym):
+                    book_px[sym] = 1.0
 
-            # ── Bulk NAV from positions (uses warmed price cache) ──
+            # ── Bulk NAV from positions (stored marks, no Yahoo wait) ──
             mkt_nav_by_fid = {}
             try:
-                mkt_nav_by_fid = _bulk_fund_market_nav(cur, all_fids)
+                mkt_nav_by_fid = _bulk_fund_market_nav(cur, all_fids, prices=book_px)
             except Exception:
                 conn.rollback()
 
@@ -5765,9 +5784,9 @@ def _positions_snap_marks(cur, fund_ids) -> tuple:
         """
         SELECT account_id, holdings_json, last_synced_at
           FROM snaptrade_accounts
-         WHERE status = 'active' AND fund_id = ANY(%s)
+         WHERE status = 'active' AND fund_id = ANY(%s::uuid[])
         """,
-        (list(fund_ids),),
+        ([str(fid) for fid in fund_ids],),
     )
     for hr in cur.fetchall() or []:
         if str(hr.get("account_id") or "").startswith("demo-"):
@@ -8041,11 +8060,11 @@ def _analyze_auto_ticket(ticker: str, provider: str, job_id: str, *,
     try:
         from api.domains import support_tickets as _st
         if ok and not error:
-            _st.clear_analyze_auto_log(ticker)
+            _st.clear_analyze_auto_log(ticker, provider)
             return
         if ok:
             # Report saved, but a warning is not a failed run.
-            _st.clear_analyze_auto_log(ticker)
+            _st.clear_analyze_auto_log(ticker, provider)
             return
         with _jobs_lock:
             j = _jobs.get(job_id) or {}
@@ -9271,7 +9290,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui890-20261218-card-order"
+WEB_BUILD_VERSION = "ui891-20261223-accounts-grok"
 
 
 @app.get("/api/build")

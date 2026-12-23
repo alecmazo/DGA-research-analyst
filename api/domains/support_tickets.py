@@ -322,16 +322,29 @@ def file_analyze_auto_log(*, ticker: str, provider: str, email: str, job_id: str
     return tid
 
 
-def clear_analyze_auto_log(ticker: str) -> bool:
-    """Drop the auto log when this ticker's Analyze run succeeds."""
+def clear_analyze_auto_log(ticker: str, provider: str | None = None) -> bool:
+    """Drop the auto log when this ticker's Analyze run succeeds.
+
+    A Claude success must not erase a Grok failure on the same ticker.
+    TGT's Grok log disappeared that way, and the Grok card stayed empty.
+    """
     tid = analyze_auto_ticket_id(ticker)
     _ensure_support_tickets_table()
+    prov = (provider or "").strip().lower()
     with B._fund_conn() as conn, conn.cursor() as cur:
-        cur.execute("""
-            DELETE FROM support_tickets
-             WHERE id = %s
-               AND COALESCE(context_json->>'auto_analyze', '') = '1'
-        """, (tid,))
+        if prov:
+            cur.execute("""
+                DELETE FROM support_tickets
+                 WHERE id = %s
+                   AND COALESCE(context_json->>'auto_analyze', '') = '1'
+                   AND LOWER(COALESCE(context_json->>'provider', '')) = %s
+            """, (tid, prov))
+        else:
+            cur.execute("""
+                DELETE FROM support_tickets
+                 WHERE id = %s
+                   AND COALESCE(context_json->>'auto_analyze', '') = '1'
+            """, (tid,))
         n = cur.rowcount or 0
         conn.commit()
     if n:

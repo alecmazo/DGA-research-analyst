@@ -467,6 +467,7 @@ same repo is worked on the Mac mini at home, a laptop, and Railway deploys.
 | **Row twist** | **`ui888-20261218-row-twist`** | Each planning line opens and collapses from a triangle at the start of the row. Yield and unrealized YTD fold to a triangle and stay on the sheet. |
 | **PDF columns** | **`ui889-20261218-pdf-cols`** | The planning PDF and the emailed PDF print only the columns that are open on the sheet. |
 | **Card order** | **`ui890-20261218-card-order`** | On a managed account, Open Positions sits beside monthly performance. Rebalance Suggestions takes the old Open Positions spot. Financial report takes the old Rebalance spot. |
+| **Accounts load** | **`ui891-20261223-accounts-grok`** | Book Accounts marks NAV from the quote store and the Fidelity sync, and does not wait on a live Yahoo batch. A Grok report that pauses to reason stays alive, and a quiet partial is kept so the note can finish. A Claude success no longer erases a Grok failure log. |
 | **Railway Pro** | (hosting, no build bump) | Workspace is Pro as of 2026-10-22, upgraded from Hobby. Single-process start and malloc trim stay. |
 | **Mobile Markets news** | phone OTA `mobile-ui32-markets-news-20261015` (no WEB_BUILD_VERSION bump) | Earnings and Market Wire moved from Research to Markets. Daily Brief removed from Markets. Market Pulse is GET /api/market/pulse (Yahoo/Google RSS, no LLM), ranked by |day %|. Desktop unchanged. |
 | **Mobile podcasts** | phone OTA `mobile-ui33-podcast-shows-20261026` (no WEB_BUILD_VERSION bump) | The phone player has DGA HiTech and Systems Over Goals Daily. Each episode plays its own file. Daily rows show the episode title. |
@@ -677,4 +678,4 @@ On This Mac, the card under Compare builds a ten-name book from saved local note
 - UI: Saved Reports `vN` / Δ pills; report modal delta banner + thesis timeline; Financials Value Rank spark from `ticker_metric_snapshots`.
 - APIs: `GET /api/report/{ticker}/history`, `GET /api/report/{ticker}/version/{id}`.
 
-*Last updated: 2026-12-18 · Agent: Cursor · Built: `ui890-20261218-card-order` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui891-YYYYMMDD-slug`*
+*Last updated: 2026-12-23 · Agent: Cursor · Built: `ui891-20261223-accounts-grok` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui892-YYYYMMDD-slug`*
