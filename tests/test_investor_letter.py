@@ -211,6 +211,112 @@ def test_the_menu_and_the_half_card_are_on_the_account_page():
     assert "Semi-annual" in chrome
     panel = (ROOT / "web/gp-app/src/pages/fund/InvestorLetterPanel.tsx").read_text()
     assert "Generate Report" in panel
+    assert "Import Word" in panel
+    assert "Gamma Presentation" in panel
     assert "Semi-annual" in panel
     server = (ROOT / "api/server.py").read_text()
     assert '/api/fund/investor-letter' in server
+    assert '/api/fund/investor-letter/import' in server
+    assert '/api/fund/investor-letter/gamma' in server
+
+
+def test_imported_word_keeps_letter_and_notes_formatting():
+    import io
+    import zipfile
+    from docx import Document
+    from api.domains.investor_letter import (
+        parse_letter_docx, render_investor_letter, render_investor_letter_docx,
+    )
+
+    src = Document()
+    src.add_heading("Letter", level=1)
+    para = src.add_paragraph()
+    run = para.add_run("The book was quiet.")
+    run.bold = True
+    run.italic = True
+    under = src.add_paragraph().add_run("Hold the cash.")
+    under.underline = True
+    src.add_heading("Important notes", level=1)
+    note = src.add_paragraph().add_run("Do not sell the preferreds.")
+    note.bold = True
+    src.add_heading("Performance", level=1)
+    src.add_paragraph("This table must stay out of the letter.")
+    buf = io.BytesIO()
+    src.save(buf)
+    parsed = parse_letter_docx(buf.getvalue())
+    assert "The book was quiet." in parsed["letter"]
+    assert "Hold the cash." in parsed["letter"]
+    assert "Do not sell the preferreds." in parsed["notes"]
+    assert "This table must stay out" not in parsed["letter"]
+    assert "This table must stay out" not in parsed["notes"]
+    assert parsed["letter_blocks"][0]["runs"][0]["bold"] is True
+    assert parsed["letter_blocks"][0]["runs"][0]["italic"] is True
+    assert parsed["letter_blocks"][1]["runs"][0]["underline"] is True
+    assert parsed["notes_blocks"][0]["runs"][0]["bold"] is True
+
+    books = {
+        "name": "Anat Defensive",
+        "short_name": "ANAT-DEF",
+        "fund_type": "managed_account",
+        "period": "Q1",
+        "year": 2026,
+        "period_label": "Q1 2026",
+        "prepared": "December 15, 2026",
+        "months": [],
+        "reconcile": None,
+        "tax": {},
+        "activity": [],
+        "positions": [],
+        "flows": [],
+        "lps": [],
+    }
+    pdf = render_investor_letter(
+        books, parsed["letter"], parsed["notes"],
+        parsed["letter_blocks"], parsed["notes_blocks"],
+    )
+    text = pdf.decode("latin1", "replace")
+    assert "The book was quiet." in text
+    assert "Important notes" in text
+    assert "Do not sell the preferreds." in text
+    assert "/F2 11 Tf" in text and "(The book was quiet.)" in text
+    raw = render_investor_letter_docx(
+        books, parsed["letter"], parsed["notes"],
+        parsed["letter_blocks"], parsed["notes_blocks"],
+    )
+    xml = zipfile.ZipFile(io.BytesIO(raw)).read("word/document.xml").decode("utf-8")
+    assert "The book was quiet." in xml
+    assert "Do not sell the preferreds." in xml
+    assert "w:b" in xml
+    assert "w:i" in xml
+    assert "w:u" in xml
+
+
+def test_gamma_prompt_uses_the_annual_review_and_the_books():
+    from api.domains.investor_letter_gamma import ANNUAL_TEMPLATE_ID, presentation_prompt
+    assert ANNUAL_TEMPLATE_ID == "g_q930x3zqo0g5oyg"
+    prompt = presentation_prompt(
+        {
+            "name": "Anat Defensive",
+            "short_name": "ANAT-DEF",
+            "period_label": "Q1 2026",
+            "prepared": "December 15, 2026",
+            "reconcile": {"begin": 1000, "end": 1100, "return_pct": 10},
+            "spy_return_pct": 4,
+            "alpha_pct": 6,
+            "months": [{"label": "Jan", "beg_balance": 1000, "end_balance": 1100, "return_pct": 10}],
+            "positions": [{"symbol": "WFC", "name": "Wells Fargo", "qty": 10, "mv": 800, "pl": 40}],
+            "tax": {"income": 12, "sell_proceeds": 0, "fees": 0, "tax_withheld": 0},
+        },
+        "Partners, the book was quiet.",
+        "Keep the preferreds.",
+    )
+    assert "Follow this template's structure and visual style exactly" in prompt
+    assert "Partners, the book was quiet." in prompt
+    assert "Keep the preferreds." in prompt
+    assert "10.00%" in prompt
+    assert "WFC" in prompt
+    assert "Do not invent figures" in prompt
+    src = (ROOT / "api/domains/investor_letter_gamma.py").read_text()
+    assert "https://public-api.gamma.app/v1.0/agent/generations" in src
+    assert "templateId" in src
+    assert "themeId" not in src

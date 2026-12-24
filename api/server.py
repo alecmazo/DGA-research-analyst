@@ -9290,7 +9290,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui894-20261223-positions-ytd"
+WEB_BUILD_VERSION = "ui895-20261223-gamma-financial-report"
 
 
 @app.get("/api/build")
@@ -28156,7 +28156,11 @@ def fund_investor_letter(request: Request):
         period = period_key(str(body.get("period") or ""))
     except ValueError as exc:
         raise HTTPException(400, str(exc))
-    cover = str(body.get("cover_letter") or "")[:8000]
+    from api.domains.investor_letter import clean_blocks
+    cover = str(body.get("cover_letter") or "")[:20000]
+    notes = str(body.get("notes") or "")[:20000]
+    letter_blocks = clean_blocks(body.get("letter_blocks"))
+    notes_blocks = clean_blocks(body.get("notes_blocks"))
     conn = _fund_conn()
     try:
         with conn.cursor(cursor_factory=_RealDictCursor) as cur:
@@ -28170,7 +28174,7 @@ def fund_investor_letter(request: Request):
         books = apply_prices(books, prices)
     finally:
         conn.close()
-    pdf = render_investor_letter(books, cover)
+    pdf = render_investor_letter(books, cover, notes, letter_blocks, notes_blocks)
     from api.domains.investor_letter import (
         letter_filename, publish_letter_docx, render_investor_letter_docx,
         upsert_financial_report,
@@ -28180,7 +28184,7 @@ def fund_investor_letter(request: Request):
     word_err = ""
     report_id = ""
     try:
-        docx = render_investor_letter_docx(books, cover)
+        docx = render_investor_letter_docx(books, cover, notes, letter_blocks, notes_blocks)
         published = publish_letter_docx(docx, word_name)
         word_url = str(published.get("web_url") or "")
         if not published.get("ok"):
@@ -28218,6 +28222,102 @@ def fund_investor_letter(request: Request):
     if word_err:
         headers["X-Financial-Report-Error"] = _hdr(word_err)
     return StreamingResponse(io.BytesIO(pdf), media_type="application/pdf", headers=headers)
+
+
+@app.post("/api/fund/investor-letter/import")
+def fund_investor_letter_import(request: Request, file: UploadFile = File(...)):
+    """Read a Word letter. Bold, italic, and underline stay with the letter and the notes."""
+    _require_fund_token(request)
+    name = (file.filename or "").lower()
+    if not name.endswith(".docx"):
+        raise HTTPException(400, "Import a Word file (.docx).")
+    raw = file.file.read()
+    if not raw:
+        raise HTTPException(400, "The Word file is empty.")
+    if len(raw) > 8_000_000:
+        raise HTTPException(400, "The Word file is too large.")
+    from api.domains.investor_letter import parse_letter_docx
+    try:
+        parsed = parse_letter_docx(raw)
+    except Exception as exc:
+        raise HTTPException(400, f"Could not read the Word file: {exc}") from exc
+    if not (parsed.get("letter") or parsed.get("notes")):
+        raise HTTPException(400, "The Word file has no letter or important notes.")
+    return parsed
+
+
+def _letter_books_from_body(body: dict):
+    from api.domains.investor_letter import apply_prices, load_letter_books, period_key
+    try:
+        period = period_key(str(body.get("period") or ""))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    conn = _fund_conn()
+    try:
+        with conn.cursor(cursor_factory=_RealDictCursor) as cur:
+            fid = _resolve_fund_id(cur, body.get("fund_id"))
+            try:
+                books = load_letter_books(cur, fid, period)
+            except LookupError:
+                raise HTTPException(404, "Account not found")
+            symbols = [p["symbol"] for p in books.get("positions") or [] if p.get("symbol")]
+        prices = _fetch_prices(symbols) if symbols else {}
+        books = apply_prices(books, prices)
+    finally:
+        conn.close()
+    return books, period
+
+
+@app.post("/api/fund/investor-letter/gamma")
+def fund_investor_letter_gamma(request: Request):
+    """Start a Gamma presentation in the annual review style for this account and period."""
+    _require_fund_token(request)
+    body = _request_json_sync(request) or {}
+    from api.domains.investor_letter import clean_blocks
+    from api.domains.investor_letter_gamma import (
+        GAMMA_OFF, gamma_connected, presentation_prompt, start_presentation,
+    )
+    if not gamma_connected():
+        raise HTTPException(400, GAMMA_OFF)
+    cover = str(body.get("cover_letter") or "")[:20000]
+    notes = str(body.get("notes") or "")[:20000]
+    # Blocks are the formatted import. The deck uses the plain text of those runs.
+    if clean_blocks(body.get("letter_blocks")) and not cover.strip():
+        from api.domains.investor_letter import blocks_plain
+        cover = blocks_plain(clean_blocks(body.get("letter_blocks")))
+    if clean_blocks(body.get("notes_blocks")) and not notes.strip():
+        from api.domains.investor_letter import blocks_plain
+        notes = blocks_plain(clean_blocks(body.get("notes_blocks")))
+    books, period = _letter_books_from_body(body)
+    title = f"{books.get('period_label') or period} Investment Performance Review — {books.get('name') or 'Account'}"
+    prompt = presentation_prompt(books, cover, notes)
+    try:
+        generation_id = start_presentation(
+            prompt,
+            title,
+            api_key=os.environ.get("GAMMA_API_KEY", ""),
+            folder_id=os.environ.get("GAMMA_FOLDER_ID", "").strip(),
+        )
+    except Exception as exc:
+        raise HTTPException(502, str(exc)[:240]) from exc
+    return {"ok": True, "generation_id": generation_id, "status": "pending"}
+
+
+@app.get("/api/fund/investor-letter/gamma/{generation_id}")
+def fund_investor_letter_gamma_status(generation_id: str, request: Request):
+    """Poll the Gamma presentation until it is ready."""
+    _require_fund_token(request)
+    import re
+    if not re.fullmatch(r"gen_[A-Za-z0-9]+", generation_id or ""):
+        raise HTTPException(400, "Unknown presentation id.")
+    from api.domains.investor_letter_gamma import GAMMA_OFF, gamma_connected, poll_presentation
+    if not gamma_connected():
+        raise HTTPException(400, GAMMA_OFF)
+    try:
+        polled = poll_presentation(generation_id, os.environ.get("GAMMA_API_KEY", ""))
+    except Exception as exc:
+        raise HTTPException(502, str(exc)[:240]) from exc
+    return {"ok": True, **polled}
 
 
 @app.get("/api/fund/investor-letters")

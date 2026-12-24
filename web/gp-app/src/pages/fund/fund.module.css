@@ -469,8 +469,32 @@
   color: var(--text-primary);
 }
 
+.notesBox {
+  min-height: 88px;
+  margin-top: 8px;
+}
+
 .letterActions {
   margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gammaLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.gammaLabel input {
+  accent-color: var(--brand-400, #3b82f6);
 }
 
 .letterHint {

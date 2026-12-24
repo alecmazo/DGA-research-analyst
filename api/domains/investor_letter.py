@@ -599,7 +599,122 @@ def apply_prices(books: dict, prices: dict) -> dict:
     return out
 
 
-def render_investor_letter(books: dict, cover_letter: str = "") -> bytes:
+_LETTER_HEADS = {"letter", "cover letter", "the letter"}
+_NOTES_HEADS = {"notes", "important notes", "important note", "note"}
+_BOOK_HEADS = {
+    "performance", "holdings", "why we hold these", "tax activity",
+    "sales, dividends, and fees", "external cash", "dga capital",
+}
+
+
+def blocks_plain(blocks: list | None) -> str:
+    lines = []
+    for block in blocks or []:
+        text = "".join(str(run.get("text") or "") for run in (block.get("runs") or []))
+        text = " ".join(text.split())
+        if text:
+            lines.append(text)
+    return "\n\n".join(lines)
+
+
+def clean_blocks(raw) -> list:
+    """Keep imported Word runs. Anything else is dropped."""
+    out = []
+    if not isinstance(raw, list):
+        return out
+    for item in raw[:80]:
+        if not isinstance(item, dict):
+            continue
+        runs = []
+        for run in item.get("runs") or []:
+            if not isinstance(run, dict):
+                continue
+            text = str(run.get("text") or "")
+            if not text:
+                continue
+            runs.append({
+                "text": text[:2000],
+                "bold": bool(run.get("bold")),
+                "italic": bool(run.get("italic")),
+                "underline": bool(run.get("underline")),
+            })
+        if not runs:
+            continue
+        kind = str(item.get("kind") or "p")
+        if kind not in ("p", "h", "li"):
+            kind = "p"
+        out.append({"kind": kind, "runs": runs})
+    return out
+
+
+def parse_letter_docx(data: bytes) -> dict:
+    """Read a Word file into the letter and the important notes, keeping bold, italic, and underline."""
+    import io
+    from docx import Document
+
+    doc = Document(io.BytesIO(data))
+    section = "letter"
+    letter, notes = [], []
+    for para in doc.paragraphs:
+        text = (para.text or "").strip()
+        style = ""
+        if para.style is not None:
+            style = str(para.style.name or "")
+        key = text.lower().rstrip(":")
+        is_head = style.lower().startswith("heading") or style.lower() == "title"
+        if key in _NOTES_HEADS or key.startswith("important note"):
+            section = "notes"
+            continue
+        if key in _LETTER_HEADS:
+            section = "letter"
+            continue
+        if key in _BOOK_HEADS and (is_head or key != "dga capital"):
+            if key == "dga capital":
+                continue
+            section = "skip"
+            continue
+        if section == "skip" or not text:
+            continue
+        runs = []
+        for run in para.runs:
+            if not run.text:
+                continue
+            runs.append({
+                "text": run.text,
+                "bold": bool(run.bold),
+                "italic": bool(run.italic),
+                "underline": bool(run.underline),
+            })
+        if not runs:
+            runs = [{"text": text, "bold": False, "italic": False, "underline": False}]
+        kind = "li" if "list" in style.lower() else ("h" if is_head else "p")
+        block = {"kind": kind, "runs": runs}
+        (notes if section == "notes" else letter).append(block)
+    return {
+        "letter": blocks_plain(letter),
+        "notes": blocks_plain(notes),
+        "letter_blocks": letter,
+        "notes_blocks": notes,
+    }
+
+
+def _runs_markup(runs: list) -> str:
+    parts = []
+    for run in runs or []:
+        text = _xml(str(run.get("text") or ""))
+        if run.get("bold"):
+            text = f"<b>{text}</b>"
+        if run.get("italic"):
+            text = f"<i>{text}</i>"
+        if run.get("underline"):
+            text = f"<u>{text}</u>"
+        parts.append(text)
+    return "".join(parts)
+
+
+def render_investor_letter(books: dict, cover_letter: str = "", notes: str = "",
+                           letter_blocks: list | None = None,
+                           notes_blocks: list | None = None) -> bytes:
     """One PDF. The cover letter is the text Alec wrote for this period."""
     import io
     from reportlab.lib import colors
@@ -722,14 +837,41 @@ def render_investor_letter(books: dict, cover_letter: str = "") -> bytes:
         story.append(Paragraph("  ·  ".join(terms), note))
 
     story.append(Paragraph("Letter", h))
+    formatted = clean_blocks(letter_blocks)
     body = (cover_letter or "").strip()
-    if not body:
+    if formatted:
+        for block in formatted:
+            markup = _runs_markup(block.get("runs") or [])
+            if not markup:
+                continue
+            if block.get("kind") == "li":
+                markup = "• " + markup
+            story.append(Paragraph(markup, letter))
+    elif not body:
         story.append(Paragraph("No cover letter was written for this report.", letter))
     else:
         for block in body.replace("\r\n", "\n").split("\n\n"):
             line_text = " ".join(part.strip() for part in block.split("\n") if part.strip())
             if line_text:
                 story.append(Paragraph(_xml(line_text), letter))
+
+    note_blocks = clean_blocks(notes_blocks)
+    note_text = (notes or "").strip()
+    if note_blocks or note_text:
+        story.append(Paragraph("Important notes", h))
+        if note_blocks:
+            for block in note_blocks:
+                markup = _runs_markup(block.get("runs") or [])
+                if not markup:
+                    continue
+                if block.get("kind") == "li":
+                    markup = "• " + markup
+                story.append(Paragraph(markup, letter))
+        else:
+            for block in note_text.replace("\r\n", "\n").split("\n\n"):
+                line_text = " ".join(part.strip() for part in block.split("\n") if part.strip())
+                if line_text:
+                    story.append(Paragraph(_xml(line_text), letter))
 
     rec = books.get("reconcile") or None
     story.append(Paragraph("Performance", h))
@@ -1006,7 +1148,36 @@ def _docx_table(doc, rows: list):
                         run.bold = True
 
 
-def render_investor_letter_docx(books: dict, cover_letter: str = "") -> bytes:
+def _docx_blocks(doc, blocks: list, fallback: str, empty: str) -> None:
+    formatted = clean_blocks(blocks)
+    if formatted:
+        for block in formatted:
+            para = doc.add_paragraph()
+            if block.get("kind") == "li":
+                try:
+                    para.style = "List Bullet"
+                except Exception:
+                    pass
+            for run in block.get("runs") or []:
+                piece = para.add_run(str(run.get("text") or ""))
+                piece.bold = bool(run.get("bold"))
+                piece.italic = bool(run.get("italic"))
+                piece.underline = bool(run.get("underline"))
+        return
+    body = (fallback or "").strip()
+    if not body:
+        if empty:
+            doc.add_paragraph(empty)
+        return
+    for block in body.replace("\r\n", "\n").split("\n\n"):
+        line = " ".join(part.strip() for part in block.split("\n") if part.strip())
+        if line:
+            doc.add_paragraph(line)
+
+
+def render_investor_letter_docx(books: dict, cover_letter: str = "", notes: str = "",
+                                letter_blocks: list | None = None,
+                                notes_blocks: list | None = None) -> bytes:
     """Editable Word copy of the letter. The cover note is ordinary paragraphs."""
     import io
     from docx import Document
@@ -1035,14 +1206,10 @@ def render_investor_letter_docx(books: dict, cover_letter: str = "") -> bytes:
         doc.add_paragraph(f"Prepared {books.get('prepared')}")
 
     doc.add_heading("Letter", level=1)
-    body = (cover_letter or "").strip()
-    if not body:
-        doc.add_paragraph("No cover letter was written for this report.")
-    else:
-        for block in body.replace("\r\n", "\n").split("\n\n"):
-            line = " ".join(part.strip() for part in block.split("\n") if part.strip())
-            if line:
-                doc.add_paragraph(line)
+    _docx_blocks(doc, letter_blocks or [], cover_letter, "No cover letter was written for this report.")
+    if clean_blocks(notes_blocks) or (notes or "").strip():
+        doc.add_heading("Important notes", level=1)
+        _docx_blocks(doc, notes_blocks or [], notes, "")
 
     rec = books.get("reconcile") or None
     doc.add_heading("Performance", level=1)
