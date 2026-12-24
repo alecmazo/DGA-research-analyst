@@ -9290,7 +9290,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui892-20261223-fund-cards"
+WEB_BUILD_VERSION = "ui893-20261223-week52-range"
 
 
 @app.get("/api/build")
@@ -24142,6 +24142,103 @@ def fund_lps(request: Request, fund_id: str = None):
         conn.close()
 
 
+def _week52_bounds(lo, hi):
+    """Return rounded 52-week low/high, or (None, None) when the range is unusable."""
+    try:
+        lo_f = float(lo)
+        hi_f = float(hi)
+    except (TypeError, ValueError):
+        return None, None
+    if not (hi_f > lo_f):
+        return None, None
+    return round(lo_f, 2), round(hi_f, 2)
+
+
+def _positions_week52_ranges(cur, symbols):
+    """52-week low/high from stored daily closes. Store only — no Yahoo."""
+    alias_of = {}
+    want = []
+    seen = set()
+    for raw in symbols or []:
+        sym = (raw or "").strip()
+        if not sym:
+            continue
+        alias = _resolve_ticker_alias(sym)
+        alias_of[sym] = alias
+        for key in (sym, alias):
+            if key and key not in seen:
+                seen.add(key)
+                want.append(key)
+    if not want:
+        return {}
+    cur.execute(
+        """
+        SELECT symbol, MIN(close) AS lo, MAX(close) AS hi
+          FROM price_history
+         WHERE symbol = ANY(%s)
+           AND d >= (CURRENT_DATE - INTERVAL '370 days')
+           AND close IS NOT NULL
+         GROUP BY symbol
+        """,
+        (want,),
+    )
+    by = {}
+    for row in cur.fetchall():
+        by[row["symbol"]] = (row["lo"], row["hi"])
+    out = {}
+    for sym, alias in alias_of.items():
+        lows = []
+        highs = []
+        for key in (sym, alias):
+            hit = by.get(key)
+            if not hit:
+                continue
+            try:
+                lows.append(float(hit[0]))
+                highs.append(float(hit[1]))
+            except (TypeError, ValueError):
+                continue
+        if not lows:
+            continue
+        bounds = _week52_bounds(min(lows), max(highs))
+        if bounds[0] is None:
+            continue
+        out[sym] = bounds
+    return out
+
+
+def _attach_week52_ranges(cur, result):
+    """Stamp week52_low / week52_high on position rows. Cash and CUSIPs stay blank."""
+    skip = set()
+    symbols = []
+    for i, item in enumerate(result or []):
+        sym = item.get("symbol") or ""
+        is_cash = (
+            not sym
+            or (item.get("asset_class") or "") == "cash"
+            or _is_par_cash_symbol(sym)
+            or _is_cash_ticker(sym)
+        )
+        if is_cash:
+            item["week52_low"] = None
+            item["week52_high"] = None
+            skip.add(i)
+        else:
+            symbols.append(sym)
+    ranges = {}
+    if symbols:
+        try:
+            ranges = _positions_week52_ranges(cur, symbols)
+        except Exception:
+            ranges = {}
+    for i, item in enumerate(result or []):
+        if i in skip:
+            continue
+        lo, hi = ranges.get(item.get("symbol") or "", (None, None))
+        item["week52_low"] = lo
+        item["week52_high"] = hi
+
+
 @app.get("/api/fund/positions")
 def fund_positions(request: Request, fund_id: str = None):
     _require_fund_token(request)
@@ -24338,6 +24435,13 @@ def fund_positions(request: Request, fund_id: str = None):
                                             item["market_value"] / total_mv_c * 100, 2)
                     except Exception:
                         pass  # non-fatal fallback
+
+            try:
+                _attach_week52_ranges(cur, result)
+            except Exception:
+                for item in result:
+                    item.setdefault("week52_low", None)
+                    item.setdefault("week52_high", None)
 
             print(f"[perf] fund_positions {str(fund_id or '')[:8]} {time.time()-_t0:.2f}s ({len(result)} positions)")
             _user_cache_put(cache_key, result)

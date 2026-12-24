@@ -225,13 +225,12 @@ export function LpDetail({ fundId, detail, onBack, books, onSelectBook }: Props)
             )}
           </Panel>
 
-          <div className={`${styles.sideBySide} ${styles.equalCards}`}>
-            <FundPositionsTable rows={positions} />
-            <RebalanceCard
-              fundId={fundId}
-              fundName={detail.short_name || detail.fund_name}
-            />
-          </div>
+          <FundPositionsTable rows={positions} />
+
+          <RebalanceCard
+            fundId={fundId}
+            fundName={detail.short_name || detail.fund_name}
+          />
 
           <Panel
             title="GP Waterfall & Carry"

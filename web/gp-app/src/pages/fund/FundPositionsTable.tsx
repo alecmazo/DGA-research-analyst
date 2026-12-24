@@ -3,7 +3,37 @@ import { Empty } from '@/components/ui/Empty'
 import { fmtPct, fmtPx, fmtUsd, fmtUsdSigned, pctClass } from '@/lib/format'
 import { positionDayDollars } from './positionDay'
 import type { FundPosition } from './types'
+import { week52MarkerPct } from './week52'
 import styles from './fund.module.css'
+
+function Week52Range({
+  low,
+  high,
+  last,
+}: {
+  low?: number | null
+  high?: number | null
+  last?: number | null
+}) {
+  if (low == null || high == null || !(high > low)) {
+    return <span className={styles.week52Empty}>—</span>
+  }
+  const mark = week52MarkerPct(low, high, last)
+  const label = `52-week range ${fmtPx(low)} to ${fmtPx(high)}`
+  return (
+    <div className={styles.week52} title={label} aria-label={label}>
+      <div className={styles.week52Track} aria-hidden>
+        {mark != null && (
+          <span className={styles.week52Mark} style={{ left: `${mark}%` }} />
+        )}
+      </div>
+      <div className={styles.week52Ends}>
+        <span>{fmtPx(low)}</span>
+        <span>{fmtPx(high)}</span>
+      </div>
+    </div>
+  )
+}
 
 export function FundPositionsTable({ rows }: { rows: FundPosition[] }) {
   const totalMv = rows.reduce((s, p) => s + (p.market_value || 0), 0)
@@ -33,6 +63,7 @@ export function FundPositionsTable({ rows }: { rows: FundPosition[] }) {
                 Since cost
               </th>
               <th className="tabular">Weight</th>
+              <th>52-week range</th>
             </tr>
           </thead>
           <tbody>
@@ -91,6 +122,17 @@ export function FundPositionsTable({ rows }: { rows: FundPosition[] }) {
                     </td>
                     <td className="tabular">
                       {curPct != null ? fmtPct(curPct, 1).replace('+', '') : '—'}
+                    </td>
+                    <td>
+                      {isCash ? (
+                        <span className={styles.week52Empty}>—</span>
+                      ) : (
+                        <Week52Range
+                          low={p.week52_low}
+                          high={p.week52_high}
+                          last={p.last_price}
+                        />
+                      )}
                     </td>
                   </tr>
                 )

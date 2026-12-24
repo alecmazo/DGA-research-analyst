@@ -570,6 +570,51 @@
   line-height: 1.25;
 }
 
+.week52 {
+  min-width: 128px;
+  padding: 2px 2px 0;
+}
+
+.week52Track {
+  position: relative;
+  height: 1px;
+  margin: 7px 5px 0;
+  background: #b7bcc6;
+}
+
+.week52Mark {
+  position: absolute;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  background: #111;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.week52Ends {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--text-secondary, #4b5563);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.week52Empty {
+  color: var(--text-tertiary);
+}
+
+[data-theme='dark'] .week52Track {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+[data-theme='dark'] .week52Mark {
+  background: #f3f4f6;
+}
+
 .tk {
   font-weight: 800;
   font-family: var(--font-display);

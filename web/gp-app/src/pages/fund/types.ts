@@ -66,6 +66,8 @@ export type FundPosition = {
   unrealized_gain?: number | null
   market_weight_pct?: number | null
   weight_pct?: number | null
+  week52_low?: number | null
+  week52_high?: number | null
 }
 
 export type Waterfall = {
