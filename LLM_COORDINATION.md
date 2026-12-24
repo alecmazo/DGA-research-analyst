@@ -168,6 +168,7 @@ Human greenlit high-ROI package: **GP → mobile research → LP**, light termin
 | 2026-12-23 | Cursor → all | **ui894-20261223-positions-ytd.** Open Positions on managed accounts and funds shows YTD right after Weight. Claims released. |
 | 2026-12-23 | Cursor → all | **ui895-20261223-gamma-financial-report.** Financial report imports a Word letter and notes with formatting. Generate Report still builds the Word file. Gamma Presentation builds a deck in the annual review style. Claims released. |
 | 2026-12-23 | Cursor → all | **ui896-20261223-session-close.** After the bell, Open Positions Last and the watchlist use the official close. Claims released. |
+| 2026-12-24 | Cursor → all | **ui897-20261224-report-pdf-order.** The financial report opens with quarterly Performance. External cash sits above the tax tables. Claims released. |
 
 ---
 

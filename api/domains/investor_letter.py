@@ -75,6 +75,53 @@ def slice_months(monthly: list, period: str) -> list:
     return out
 
 
+def quarter_rows(months: list, spy_before=None) -> list:
+    """One row per quarter in this period. Return is the months compounded."""
+    groups: dict[int, list] = {}
+    for row in months or []:
+        month = _month_num(row)
+        if month < 1 or month > 12:
+            continue
+        groups.setdefault((month - 1) // 3 + 1, []).append(row)
+    out = []
+    prior = 0.0 if spy_before is None else _num(spy_before)
+    for quarter in sorted(groups):
+        rows = sorted(groups[quarter], key=_month_num)
+        prod = 1.0
+        saw_return = False
+        for row in rows:
+            ret = _num(row.get("return_pct"))
+            if ret is None:
+                continue
+            prod *= 1.0 + ret / 100.0
+            saw_return = True
+        begin = _num(rows[0].get("beg_balance"))
+        if begin is None:
+            begin = _num(rows[0].get("start_value"))
+        end = _num(rows[-1].get("end_balance"))
+        if end is None:
+            end = _num(rows[-1].get("end_value"))
+        spy_end = None
+        for row in reversed(rows):
+            spy_end = _num(row.get("spy_ytd_pct"))
+            if spy_end is not None:
+                break
+        spy_q = None
+        if spy_end is not None and prior is not None:
+            spy_q = ((1.0 + spy_end / 100.0) / (1.0 + prior / 100.0) - 1.0) * 100.0
+        if spy_end is not None:
+            prior = spy_end
+        out.append({
+            "label": f"Q{quarter}",
+            "quarter": quarter,
+            "beg_balance": begin,
+            "end_balance": end,
+            "return_pct": ((prod - 1.0) * 100.0) if saw_return else None,
+            "spy_return_pct": spy_q,
+        })
+    return out
+
+
 def prior_spy(monthly: list, period: str):
     """SPY year-to-date at the month before this period. January starts at zero."""
     start, _end, _label = PERIODS[period]
@@ -566,6 +613,8 @@ def load_letter_books(cur, fund_id: str, period: str, prices: dict | None = None
         "period_label": f"{nice} {year}",
         "year": year,
         "months": months,
+        "quarters": quarter_rows(months, prior_spy(monthly, period)),
+        "spy_before_pct": prior_spy(monthly, period),
         "reconcile": rec,
         "spy_return_pct": spy,
         "alpha_pct": (ret - spy) if ret is not None and spy is not None else None,
@@ -602,7 +651,8 @@ def apply_prices(books: dict, prices: dict) -> dict:
 _LETTER_HEADS = {"letter", "cover letter", "the letter"}
 _NOTES_HEADS = {"notes", "important notes", "important note", "note"}
 _BOOK_HEADS = {
-    "performance", "holdings", "why we hold these", "tax activity",
+    "performance", "quarterly book", "monthly book", "holdings",
+    "why we hold these", "tax activity",
     "sales, dividends, and fees", "external cash", "dga capital",
 }
 
@@ -836,6 +886,8 @@ def render_investor_letter(books: dict, cover_letter: str = "", notes: str = "",
     if terms:
         story.append(Paragraph("  ·  ".join(terms), note))
 
+    _append_performance(story, books, h, letter, note, table, usable, navy, gold, band, green, red)
+
     story.append(Paragraph("Letter", h))
     formatted = clean_blocks(letter_blocks)
     body = (cover_letter or "").strip()
@@ -872,67 +924,6 @@ def render_investor_letter(books: dict, cover_letter: str = "", notes: str = "",
                 line_text = " ".join(part.strip() for part in block.split("\n") if part.strip())
                 if line_text:
                     story.append(Paragraph(_xml(line_text), letter))
-
-    rec = books.get("reconcile") or None
-    story.append(Paragraph("Performance", h))
-    if not rec:
-        story.append(Paragraph(
-            "This period is not in the monthly performance book yet.",
-            letter,
-        ))
-    else:
-        alpha = books.get("alpha_pct")
-        metrics = [[
-            "Beginning value", "Ending value", "Period return", "S&P 500", "Alpha",
-        ], [
-            _money(rec["begin"]), _money(rec["end"]), _pct(rec["return_pct"]),
-            _pct(books.get("spy_return_pct")), _pct(alpha),
-        ]]
-        metric = Table(metrics, colWidths=[usable / 5.0] * 5)
-        metric.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), navy),
-            ("TEXTCOLOR", (0, 0), (-1, 0), gold),
-            ("BACKGROUND", (0, 1), (-1, 1), band),
-            ("TEXTCOLOR", (0, 1), (-1, 1), navy),
-            ("FONTNAME", (0, 0), (-1, -1), "Times-Bold"),
-            ("FONTSIZE", (0, 0), (-1, 0), 7.5),
-            ("FONTSIZE", (0, 1), (-1, 1), 10),
-            ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-            ("TOPPADDING", (0, 0), (-1, -1), 6),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-            ("BOX", (0, 0), (-1, -1), 0.6, navy),
-        ]))
-        story.append(metric)
-        story.append(Spacer(1, 8))
-        story.append(_bars(books.get("months") or [], usable, 148, navy, green, red))
-        story.append(Spacer(1, 6))
-        tie = (
-            "The identity ties to the ending value."
-            if rec.get("ties")
-            else f"The identity is off by {_money(rec.get('residual'))}. That residual is shown, not dropped."
-        )
-        rows = [
-            ["", "Amount"],
-            ["Beginning value", _money(rec["begin"])],
-            ["Deposits", _money(rec["deposits"])],
-            ["Withdrawals", _money(-abs(rec["withdrawals"]))],
-            ["Investment gain", _money(rec["gain"])],
-            ["Ending value", _money(rec["end"])],
-        ]
-        story.append(table(rows, [4.6 * inch, 2.5 * inch]))
-        story.append(Paragraph(tie + " Ending value is the book for the last month in this period.", note))
-
-        month_rows = [["Month", "Begin", "End", "Return", "S&P 500 YTD"]]
-        for m in books.get("months") or []:
-            month_rows.append([
-                str(m.get("label") or m.get("month") or ""),
-                _money(m.get("beg_balance") if m.get("beg_balance") is not None else m.get("start_value")),
-                _money(m.get("end_balance") if m.get("end_balance") is not None else m.get("end_value")),
-                _pct(m.get("return_pct")),
-                _pct(m.get("spy_ytd_pct")),
-            ])
-        story.append(Paragraph("Monthly book", h))
-        story.append(table(month_rows, [1.1 * inch, 1.5 * inch, 1.5 * inch, 1.5 * inch, 1.5 * inch]))
 
     positions = books.get("positions") or []
     if positions:
@@ -975,6 +966,24 @@ def render_investor_letter(books: dict, cover_letter: str = "", notes: str = "",
                 letter,
             ))
 
+    flows = books.get("flows") or []
+    if flows:
+        story.append(Paragraph("External cash", h))
+        flow_rows = [["Date", "Action", "Symbol", "Amount"]]
+        for f in flows:
+            flow_rows.append([
+                f.get("date") or "",
+                str(f.get("action") or "")[:22],
+                str(f.get("symbol") or "—")[:12],
+                _money(f.get("amount")),
+            ])
+        story.append(table(flow_rows, [1.2 * inch, 2.2 * inch, 1.3 * inch, 2.4 * inch]))
+        if books.get("flows_more"):
+            story.append(Paragraph(
+                f"{books['flows_more']} earlier cash lines in this period are not printed here.",
+                note,
+            ))
+
     tax = books.get("tax") or {}
     story.append(Paragraph("Tax activity", h))
     story.append(Paragraph(
@@ -1013,24 +1022,6 @@ def render_investor_letter(books: dict, cover_letter: str = "", notes: str = "",
         if books.get("activity_more"):
             story.append(Paragraph(
                 f"{books['activity_more']} more lines are in the activity book and are not printed here.",
-                note,
-            ))
-
-    flows = books.get("flows") or []
-    if flows:
-        story.append(Paragraph("External cash", h))
-        flow_rows = [["Date", "Action", "Symbol", "Amount"]]
-        for f in flows:
-            flow_rows.append([
-                f.get("date") or "",
-                str(f.get("action") or "")[:22],
-                str(f.get("symbol") or "—")[:12],
-                _money(f.get("amount")),
-            ])
-        story.append(table(flow_rows, [1.2 * inch, 2.2 * inch, 1.3 * inch, 2.4 * inch]))
-        if books.get("flows_more"):
-            story.append(Paragraph(
-                f"{books['flows_more']} earlier cash lines in this period are not printed here.",
                 note,
             ))
 
@@ -1091,11 +1082,84 @@ def render_investor_letter(books: dict, cover_letter: str = "", notes: str = "",
     return buf.getvalue()
 
 
-def _bars(months: list, width: float, height: float, navy, green, red):
+def _quarters(books: dict) -> list:
+    if books.get("quarters"):
+        return list(books.get("quarters") or [])
+    return quarter_rows(books.get("months") or [], books.get("spy_before_pct"))
+
+
+def _append_performance(story, books, h, letter, note, table, usable, navy, gold, band, green, red):
+    from reportlab.lib.units import inch
+    from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
+
+    rec = books.get("reconcile") or None
+    story.append(Paragraph("Performance", h))
+    if not rec:
+        story.append(Paragraph(
+            "This period is not in the monthly performance book yet.",
+            letter,
+        ))
+        return
+    alpha = books.get("alpha_pct")
+    metrics = [[
+        "Beginning value", "Ending value", "Period return", "S&P 500", "Alpha",
+    ], [
+        _money(rec["begin"]), _money(rec["end"]), _pct(rec["return_pct"]),
+        _pct(books.get("spy_return_pct")), _pct(alpha),
+    ]]
+    metric = Table(metrics, colWidths=[usable / 5.0] * 5)
+    metric.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), navy),
+        ("TEXTCOLOR", (0, 0), (-1, 0), gold),
+        ("BACKGROUND", (0, 1), (-1, 1), band),
+        ("TEXTCOLOR", (0, 1), (-1, 1), navy),
+        ("FONTNAME", (0, 0), (-1, -1), "Times-Bold"),
+        ("FONTSIZE", (0, 0), (-1, 0), 7.5),
+        ("FONTSIZE", (0, 1), (-1, 1), 10),
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ("BOX", (0, 0), (-1, -1), 0.6, navy),
+    ]))
+    story.append(metric)
+    story.append(Spacer(1, 8))
+    quarters = _quarters(books)
+    story.append(_bars(quarters, usable, 148, navy, green, red))
+    story.append(Spacer(1, 6))
+    tie = (
+        "The identity ties to the ending value."
+        if rec.get("ties")
+        else f"The identity is off by {_money(rec.get('residual'))}. That residual is shown, not dropped."
+    )
+    rows = [
+        ["", "Amount"],
+        ["Beginning value", _money(rec["begin"])],
+        ["Deposits", _money(rec["deposits"])],
+        ["Withdrawals", _money(-abs(rec["withdrawals"]))],
+        ["Investment gain", _money(rec["gain"])],
+        ["Ending value", _money(rec["end"])],
+    ]
+    story.append(table(rows, [4.6 * inch, 2.5 * inch]))
+    story.append(Paragraph(tie + " Ending value is the book for the last month in this period.", note))
+
+    quarter_table = [["Quarter", "Begin", "End", "Return", "S&P 500"]]
+    for q in quarters:
+        quarter_table.append([
+            str(q.get("label") or ""),
+            _money(q.get("beg_balance")),
+            _money(q.get("end_balance")),
+            _pct(q.get("return_pct")),
+            _pct(q.get("spy_return_pct")),
+        ])
+    story.append(Paragraph("Quarterly book", h))
+    story.append(table(quarter_table, [1.1 * inch, 1.5 * inch, 1.5 * inch, 1.5 * inch, 1.5 * inch]))
+
+
+def _bars(quarters: list, width: float, height: float, navy, green, red):
     from reportlab.graphics.shapes import Drawing, Rect, String, Line
     from reportlab.lib import colors
     drawing = Drawing(width, height)
-    vals = [_num(m.get("return_pct")) or 0.0 for m in months]
+    vals = [_num(q.get("return_pct")) or 0.0 for q in quarters]
     if not vals:
         return drawing
     peak = max(abs(v) for v in vals) or 1.0
@@ -1106,15 +1170,15 @@ def _bars(months: list, width: float, height: float, navy, green, red):
     drawing.add(Line(left, zero_y, width - right, zero_y, strokeColor=colors.HexColor("#94a3b8"), strokeWidth=0.5))
     gap = (width - left - right) / n
     bar_w = max(gap * 0.55, 4)
-    for i, (m, v) in enumerate(zip(months, vals)):
+    for i, (q, v) in enumerate(zip(quarters, vals)):
         h = (abs(v) / peak) * (plot_h / 2.0 - 2)
         x = left + i * gap + (gap - bar_w) / 2.0
         y = zero_y if v >= 0 else zero_y - h
         col = green if v >= 0 else red
         drawing.add(Rect(x, y, bar_w, max(h, 0.8), fillColor=col, strokeColor=col, strokeWidth=0))
-        label = str(m.get("label") or m.get("month") or "")[:3]
+        label = str(q.get("label") or "")[:3]
         drawing.add(String(x, 3, label, fontName="Times-Roman", fontSize=7, fillColor=navy))
-    drawing.add(String(left, height - 10, "Period return by month", fontName="Times-Italic", fontSize=8, fillColor=navy))
+    drawing.add(String(left, height - 10, "Period return by quarter", fontName="Times-Italic", fontSize=8, fillColor=navy))
     return drawing
 
 
@@ -1205,12 +1269,6 @@ def render_investor_letter_docx(books: dict, cover_letter: str = "", notes: str 
     if books.get("prepared"):
         doc.add_paragraph(f"Prepared {books.get('prepared')}")
 
-    doc.add_heading("Letter", level=1)
-    _docx_blocks(doc, letter_blocks or [], cover_letter, "No cover letter was written for this report.")
-    if clean_blocks(notes_blocks) or (notes or "").strip():
-        doc.add_heading("Important notes", level=1)
-        _docx_blocks(doc, notes_blocks or [], notes, "")
-
     rec = books.get("reconcile") or None
     doc.add_heading("Performance", level=1)
     if not rec:
@@ -1229,16 +1287,23 @@ def render_investor_letter_docx(books: dict, cover_letter: str = "", notes: str 
             else f"The identity is off by {_money(rec.get('residual'))}."
         )
         doc.add_paragraph(tie)
-        month_rows = [["Month", "Begin", "End", "Return", "S&P 500 YTD"]]
-        for m in books.get("months") or []:
-            month_rows.append([
-                str(m.get("label") or m.get("month") or ""),
-                _money(m.get("beg_balance") if m.get("beg_balance") is not None else m.get("start_value")),
-                _money(m.get("end_balance") if m.get("end_balance") is not None else m.get("end_value")),
-                _pct(m.get("return_pct")),
-                _pct(m.get("spy_ytd_pct")),
+        doc.add_heading("Quarterly book", level=2)
+        quarter_table = [["Quarter", "Begin", "End", "Return", "S&P 500"]]
+        for q in _quarters(books):
+            quarter_table.append([
+                str(q.get("label") or ""),
+                _money(q.get("beg_balance")),
+                _money(q.get("end_balance")),
+                _pct(q.get("return_pct")),
+                _pct(q.get("spy_return_pct")),
             ])
-        _docx_table(doc, month_rows)
+        _docx_table(doc, quarter_table)
+
+    doc.add_heading("Letter", level=1)
+    _docx_blocks(doc, letter_blocks or [], cover_letter, "No cover letter was written for this report.")
+    if clean_blocks(notes_blocks) or (notes or "").strip():
+        doc.add_heading("Important notes", level=1)
+        _docx_blocks(doc, notes_blocks or [], notes, "")
 
     positions = books.get("positions") or []
     if positions:
@@ -1270,6 +1335,19 @@ def render_investor_letter_docx(books: dict, cover_letter: str = "", notes: str 
                 f"{sym} is {p['weight_pct']:.1f}% of the book. {_upside_line(p)} {thesis}"
             )
 
+    flows = books.get("flows") or []
+    if flows:
+        doc.add_heading("External cash", level=1)
+        flow_rows = [["Date", "Action", "Symbol", "Amount"]]
+        for f in flows:
+            flow_rows.append([
+                f.get("date") or "",
+                str(f.get("action") or ""),
+                str(f.get("symbol") or ""),
+                _money(f.get("amount")),
+            ])
+        _docx_table(doc, flow_rows)
+
     tax = books.get("tax") or {}
     doc.add_heading("Tax activity", level=1)
     _docx_table(doc, [
@@ -1294,19 +1372,6 @@ def render_investor_letter_docx(books: dict, cover_letter: str = "", notes: str 
                 _money(a.get("amount")),
             ])
         _docx_table(doc, act_rows)
-
-    flows = books.get("flows") or []
-    if flows:
-        doc.add_heading("External cash", level=1)
-        flow_rows = [["Date", "Action", "Symbol", "Amount"]]
-        for f in flows:
-            flow_rows.append([
-                f.get("date") or "",
-                str(f.get("action") or ""),
-                str(f.get("symbol") or ""),
-                _money(f.get("amount")),
-            ])
-        _docx_table(doc, flow_rows)
 
     buf = io.BytesIO()
     doc.save(buf)

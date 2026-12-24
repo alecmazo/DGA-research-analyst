@@ -53,6 +53,12 @@ def test_period_books_tie_and_the_letter_is_on_the_page():
     assert "Fidelity" in text
     assert "S&P 500" in text
     assert "S&amp;P" not in text
+    assert text.index("Performance") < text.index("The book was quiet in the spring")
+    assert "Period return by quarter" in text
+    assert "Period return by month" not in text
+    assert "Quarterly book" in text
+    assert "Monthly book" not in text
+    assert "Q2" in text
 
 
 def test_semi_annual_is_the_first_half():
@@ -87,7 +93,23 @@ def test_semi_annual_is_the_first_half():
     assert "Semi-annual 2026" in text
 
 
-def test_large_holdings_keep_a_thesis_and_the_tax_block_sits_above_cash():
+def test_quarter_return_compounds_the_months_in_that_quarter():
+    from api.domains.investor_letter import quarter_rows
+    rows = quarter_rows([
+        {"month": 4, "return_pct": 2.0, "beg_balance": 1100, "end_balance": 1172, "spy_ytd_pct": 3.0},
+        {"month": 5, "return_pct": -1.0, "beg_balance": 1172, "end_balance": 1160.28, "spy_ytd_pct": 2.5},
+        {"month": 7, "return_pct": 1.0, "beg_balance": 1160.28, "end_balance": 1171.88, "spy_ytd_pct": 4.0},
+    ], spy_before=1.0)
+    assert [r["label"] for r in rows] == ["Q2", "Q3"]
+    assert abs(rows[0]["return_pct"] - ((1.02 * 0.99) - 1.0) * 100.0) < 1e-9
+    assert abs(rows[0]["beg_balance"] - 1100) < 0.01
+    assert abs(rows[0]["end_balance"] - 1160.28) < 0.01
+    # Q2 S&P is the move from the prior YTD of 1.0 to the May YTD of 2.5.
+    assert abs(rows[0]["spy_return_pct"] - ((1.025 / 1.01) - 1.0) * 100.0) < 1e-9
+    assert abs(rows[1]["spy_return_pct"] - ((1.04 / 1.025) - 1.0) * 100.0) < 1e-9
+
+
+def test_large_holdings_keep_a_thesis_and_cash_sits_above_the_tax_block():
     from api.domains.investor_letter import _thesis_from_report, render_investor_letter
     note = """
 **Rating:** BUY | **12-Month Price Target:** $95
@@ -137,7 +159,8 @@ The franchise compounds. That is the reason to own it.[[1]](https://example.com/
     tax = text.index("Tax activity")
     sales = text.index("Sales, dividends, and fees")
     cash = text.index("External cash")
-    assert hold < why < tax < sales < cash
+    assert hold < why < cash < tax < sales
+    assert text.index("Performance") < text.index("No cover letter was written")
     recap = text[why:tax]
     assert "BIG" in recap
     assert "The franchise compounds." in recap
