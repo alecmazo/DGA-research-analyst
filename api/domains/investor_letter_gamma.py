@@ -13,10 +13,23 @@ import urllib.request
 # 2025 Annual Investment Performance Review, the latest deck on the site.
 ANNUAL_TEMPLATE_ID = "g_q930x3zqo0g5oyg"
 GAMMA_START = "https://public-api.gamma.app/v1.0/agent/generations"
+# Cloudflare answers Python's default urllib User-Agent with 403 "error code: 1010".
+GAMMA_USER_AGENT = "DGA-Capital-Server/1.0"
 GAMMA_OFF = (
     "Presentation path is waiting on the Gamma key this server uses for research decks. "
     "The Word report stands on its own."
 )
+
+
+def _gamma_headers(api_key: str, *, json_body: bool = False) -> dict:
+    headers = {
+        "X-API-KEY": api_key,
+        "Accept": "application/json",
+        "User-Agent": GAMMA_USER_AGENT,
+    }
+    if json_body:
+        headers["Content-Type"] = "application/json"
+    return headers
 
 
 def gamma_connected() -> bool:
@@ -150,7 +163,7 @@ def start_presentation(prompt: str, title: str, *, api_key: str, folder_id: str 
     req = urllib.request.Request(
         GAMMA_START,
         data=data,
-        headers={"Content-Type": "application/json", "X-API-KEY": api_key},
+        headers=_gamma_headers(api_key, json_body=True),
         method="POST",
     )
     try:
@@ -168,7 +181,7 @@ def start_presentation(prompt: str, title: str, *, api_key: str, folder_id: str 
 def poll_presentation(generation_id: str, api_key: str) -> dict:
     req = urllib.request.Request(
         f"{GAMMA_START}/{generation_id}",
-        headers={"X-API-KEY": api_key, "Accept": "application/json"},
+        headers=_gamma_headers(api_key),
     )
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:

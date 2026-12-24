@@ -474,6 +474,7 @@ same repo is worked on the Mac mini at home, a laptop, and Railway deploys.
 | **Gamma financial report** | **`ui895-20261223-gamma-financial-report`** | Financial report can import a Word letter and important notes with their formatting. Generate Report still builds the Word file. Checking Gamma Presentation also builds a deck in the Annual Investment Performance Review style. |
 | **Session close** | **`ui896-20261223-session-close`** | After the regular session, Open Positions Last and watchlist prices are the official close. A store row written earlier in the evening no longer keeps yesterday's close, and an after-hours print does not replace the close. |
 | **Report PDF order** | **`ui897-20261224-report-pdf-order`** | The financial report opens with Performance and the period return by quarter. External cash prints above Tax activity and Sales, dividends, and fees. |
+| **Gamma report** | **`ui898-20261224-gamma-report`** | Gamma Presentation on the financial report reaches Gamma. The request identifies the server, so Cloudflare no longer answers 403 error code 1010. |
 | **Railway Pro** | (hosting, no build bump) | Workspace is Pro as of 2026-10-22, upgraded from Hobby. Single-process start and malloc trim stay. |
 | **Mobile Markets news** | phone OTA `mobile-ui32-markets-news-20261015` (no WEB_BUILD_VERSION bump) | Earnings and Market Wire moved from Research to Markets. Daily Brief removed from Markets. Market Pulse is GET /api/market/pulse (Yahoo/Google RSS, no LLM), ranked by |day %|. Desktop unchanged. |
 | **Mobile podcasts** | phone OTA `mobile-ui33-podcast-shows-20261026` (no WEB_BUILD_VERSION bump) | The phone player has DGA HiTech and Systems Over Goals Daily. Each episode plays its own file. Daily rows show the episode title. |
@@ -684,4 +685,4 @@ On This Mac, the card under Compare builds a ten-name book from saved local note
 - UI: Saved Reports `vN` / Δ pills; report modal delta banner + thesis timeline; Financials Value Rank spark from `ticker_metric_snapshots`.
 - APIs: `GET /api/report/{ticker}/history`, `GET /api/report/{ticker}/version/{id}`.
 
-*Last updated: 2026-12-24 · Agent: Cursor · Built: `ui897-20261224-report-pdf-order` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui898-YYYYMMDD-slug`*
+*Last updated: 2026-12-24 · Agent: Cursor · Built: `ui898-20261224-gamma-report` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui899-YYYYMMDD-slug`*

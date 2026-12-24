@@ -343,3 +343,35 @@ def test_gamma_prompt_uses_the_annual_review_and_the_books():
     assert "https://public-api.gamma.app/v1.0/agent/generations" in src
     assert "templateId" in src
     assert "themeId" not in src
+    assert "DGA-Capital-Server/1.0" in src
+
+
+def test_gamma_request_sends_a_user_agent_cloudflare_accepts(monkeypatch):
+    import io
+    import urllib.request
+    from api.domains import investor_letter_gamma as gamma
+
+    seen = []
+
+    class _Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(req, timeout=0):
+        seen.append(req)
+        if req.get_method() == "POST":
+            return _Resp(b'{"generationId":"gen_abc123"}')
+        return _Resp(b'{"status":"completed","gamma":{"gammaUrl":"https://gamma.app/docs/x"}}')
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    generation_id = gamma.start_presentation("Brief.", "Review", api_key="test-key")
+    polled = gamma.poll_presentation(generation_id, "test-key")
+    assert generation_id == "gen_abc123"
+    assert polled["gamma_url"] == "https://gamma.app/docs/x"
+    assert len(seen) == 2
+    for req in seen:
+        assert req.get_header("User-agent") == "DGA-Capital-Server/1.0"
+        assert req.get_header("X-api-key") == "test-key"
