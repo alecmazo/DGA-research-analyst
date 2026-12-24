@@ -569,7 +569,7 @@ export function ManagedDetail({ fundId, detail, onBack, books, onSelectBook }: P
           </div>
 
           <div className={styles.halfRow}>
-          {/* Monthly YTD beside Open Positions. */}
+          {/* Monthly YTD beside YTD Attribution. */}
           <Panel
             title="Monthly Performance YTD"
             collapsible
@@ -676,8 +676,113 @@ export function ManagedDetail({ fundId, detail, onBack, books, onSelectBook }: P
               </div>
             )}
           </Panel>
-          <FundPositionsTable rows={positions} />
+          <Panel
+            title="YTD Attribution (per-stock contribution)"
+            collapsible
+            badge={attr.length || undefined}
+            flush
+          >
+            {!attr.length ? (
+              <div className={styles.pad}>
+                <p className={styles.hint}>
+                  No per-stock attribution yet. Built from YTD activity — after a
+                  fresh Fidelity re-link, SnapTrade may take a while to deliver
+                  transactions. Fills in on the next sync.
+                </p>
+              </div>
+            ) : (
+              <div className={styles.tableWrap}>
+                <table className={styles.table}>
+                  <thead>
+                    <tr>
+                      <th>Ticker</th>
+                      <th className="tabular">Shares</th>
+                      <th className="tabular">Jan 1 → Now</th>
+                      <th className="tabular">Gain</th>
+                      <th className="tabular">Return</th>
+                      <th className="tabular">Contribution</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {attr.map((r) => {
+                      const bar =
+                        r.contribution_pct != null
+                          ? Math.min(
+                              (Math.abs(r.contribution_pct) / maxContrib) * 100,
+                              100,
+                            )
+                          : 0
+                      return (
+                        <tr key={r.ticker}>
+                          <td>
+                            <span className={styles.tk}>{r.ticker || '—'}</span>
+                            {r.closed && <span className={styles.pill}>SOLD</span>}
+                            {r.predecessor && (
+                              <span className={styles.pill}>PRIOR</span>
+                            )}
+                            {r.origin_transfer && (
+                              <span className={styles.pillWarn}>IN-KIND</span>
+                            )}
+                          </td>
+                          <td className="tabular">
+                            {r.end_shares != null && r.end_shares > 0
+                              ? r.end_shares.toFixed(2)
+                              : '—'}
+                          </td>
+                          <td className="tabular">
+                            {r.jan1_price != null ? fmtUsd(r.jan1_price, 2) : '—'} →{' '}
+                            {r.end_price != null ? fmtUsd(r.end_price, 2) : '—'}
+                          </td>
+                          <td className={`tabular ${pctClass(r.dollar_gain)}`}>
+                            {r.dollar_gain != null ? fmtUsd(r.dollar_gain) : '—'}
+                          </td>
+                          <td className={`tabular ${pctClass(r.ticker_return_pct)}`}>
+                            {fmtPct(r.ticker_return_pct)}
+                          </td>
+                          <td>
+                            <div className={styles.contrib}>
+                              <span className={pctClass(r.contribution_pct)}>
+                                {fmtPct(r.contribution_pct)}
+                              </span>
+                              <div className={styles.contribTrack}>
+                                <div
+                                  className={styles.contribFill}
+                                  style={{
+                                    width: `${bar}%`,
+                                    background:
+                                      (r.contribution_pct || 0) >= 0
+                                        ? '#1a7f40'
+                                        : '#cc3333',
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+                {ytd?.attribution_contrib_sum != null && (
+                  <div className={styles.attrSum}>
+                    Σ {fmtPct(ytd.attribution_contrib_sum)}
+                    {twrr != null ? ` · portfolio YTD ${fmtPct(twrr)}` : ''}
+                    {ytd.attribution_estimated
+                      ? ' · ≈ price-based estimate (trades pending)'
+                      : ''}
+                  </div>
+                )}
+              </div>
+            )}
+          </Panel>
           </div>
+
+          <FundPositionsTable rows={positions} />
+
+          <RebalanceCard
+            fundId={fundId}
+            fundName={detail.short_name || detail.fund_name}
+          />
 
           {/* All-time performance */}
           <Panel
@@ -877,10 +982,6 @@ export function ManagedDetail({ fundId, detail, onBack, books, onSelectBook }: P
           </Panel>
 
           <div className={styles.sideBySide}>
-            <RebalanceCard
-              fundId={fundId}
-              fundName={detail.short_name || detail.fund_name}
-            />
             <InvestorLetterPanel
               fundId={fundId}
               shortName={detail.short_name}
@@ -888,109 +989,6 @@ export function ManagedDetail({ fundId, detail, onBack, books, onSelectBook }: P
               period={reportPeriod}
               onPeriod={setReportPeriod}
             />
-          </div>
-
-          <div className={styles.sideBySide}>
-            <Panel
-              title="YTD Attribution (per-stock contribution)"
-              collapsible
-              badge={attr.length || undefined}
-              flush
-            >
-              {!attr.length ? (
-                <div className={styles.pad}>
-                  <p className={styles.hint}>
-                    No per-stock attribution yet. Built from YTD activity — after a
-                    fresh Fidelity re-link, SnapTrade may take a while to deliver
-                    transactions. Fills in on the next sync.
-                  </p>
-                </div>
-              ) : (
-                <div className={styles.tableWrap}>
-                  <table className={styles.table}>
-                    <thead>
-                      <tr>
-                        <th>Ticker</th>
-                        <th className="tabular">Shares</th>
-                        <th className="tabular">Jan 1 → Now</th>
-                        <th className="tabular">Gain</th>
-                        <th className="tabular">Return</th>
-                        <th className="tabular">Contribution</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {attr.map((r) => {
-                        const bar =
-                          r.contribution_pct != null
-                            ? Math.min(
-                                (Math.abs(r.contribution_pct) / maxContrib) * 100,
-                                100,
-                              )
-                            : 0
-                        return (
-                          <tr key={r.ticker}>
-                            <td>
-                              <span className={styles.tk}>{r.ticker || '—'}</span>
-                              {r.closed && <span className={styles.pill}>SOLD</span>}
-                              {r.predecessor && (
-                                <span className={styles.pill}>PRIOR</span>
-                              )}
-                              {r.origin_transfer && (
-                                <span className={styles.pillWarn}>IN-KIND</span>
-                              )}
-                            </td>
-                            <td className="tabular">
-                              {r.end_shares != null && r.end_shares > 0
-                                ? r.end_shares.toFixed(2)
-                                : '—'}
-                            </td>
-                            <td className="tabular">
-                              {r.jan1_price != null ? fmtUsd(r.jan1_price, 2) : '—'} →{' '}
-                              {r.end_price != null ? fmtUsd(r.end_price, 2) : '—'}
-                            </td>
-                            <td className={`tabular ${pctClass(r.dollar_gain)}`}>
-                              {r.dollar_gain != null ? fmtUsd(r.dollar_gain) : '—'}
-                            </td>
-                            <td className={`tabular ${pctClass(r.ticker_return_pct)}`}>
-                              {fmtPct(r.ticker_return_pct)}
-                            </td>
-                            <td>
-                              <div className={styles.contrib}>
-                                <span className={pctClass(r.contribution_pct)}>
-                                  {fmtPct(r.contribution_pct)}
-                                </span>
-                                <div className={styles.contribTrack}>
-                                  <div
-                                    className={styles.contribFill}
-                                    style={{
-                                      width: `${bar}%`,
-                                      background:
-                                        (r.contribution_pct || 0) >= 0
-                                          ? '#1a7f40'
-                                          : '#cc3333',
-                                    }}
-                                  />
-                                </div>
-                              </div>
-                            </td>
-                          </tr>
-                        )
-                      })}
-                    </tbody>
-                  </table>
-                  {ytd?.attribution_contrib_sum != null && (
-                    <div className={styles.attrSum}>
-                      Σ {fmtPct(ytd.attribution_contrib_sum)}
-                      {twrr != null ? ` · portfolio YTD ${fmtPct(twrr)}` : ''}
-                      {ytd.attribution_estimated
-                        ? ' · ≈ price-based estimate (trades pending)'
-                        : ''}
-                    </div>
-                  )}
-                </div>
-              )}
-            </Panel>
-
             <Panel title="YTD Cash Flows" badge={flows.length || undefined} flush collapsible>
               {!flows.length ? (
                 <div className={styles.pad}>

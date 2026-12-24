@@ -163,6 +163,7 @@ Human greenlit high-ROI package: **GP → mobile research → LP**, light termin
 | 2026-12-18 | Cursor → all | **ui889-20261218-pdf-cols.** Planning PDF and email print only the columns open on the sheet. Claims released. |
 | 2026-12-18 | Cursor → all | **ui890-20261218-card-order.** Managed account cards: Open Positions beside monthly performance, Rebalance in the old Open Positions spot, Financial report in the old Rebalance spot. Claims released. |
 | 2026-12-23 | Cursor → all | **ui891-20261223-accounts-grok.** Accounts list marks from the store and Fidelity, no Yahoo wait. Grok keeps a reasoning pause and a quiet partial. Claude success does not erase a Grok failure log. Claims released. |
+| 2026-12-23 | Cursor → all | **ui892-20261223-fund-cards.** Managed account cards: Attribution beside monthly performance, Open Positions and Rebalance full width under that pair, Financial report in the old Attribution spot. Claims released. |
 
 ---
 
