@@ -9290,7 +9290,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui893-20261223-week52-range"
+WEB_BUILD_VERSION = "ui894-20261223-positions-ytd"
 
 
 @app.get("/api/build")
@@ -24239,6 +24239,125 @@ def _attach_week52_ranges(cur, result):
         item["week52_high"] = hi
 
 
+def _ytd_pct(jan_close, last):
+    """Calendar YTD percent from the year's first close to last. None if unusable."""
+    try:
+        jan_f = float(jan_close)
+        last_f = float(last)
+    except (TypeError, ValueError):
+        return None
+    if jan_f <= 0 or last_f <= 0:
+        return None
+    ytd = round((last_f / jan_f - 1.0) * 100.0, 2)
+    if ytd != ytd or abs(ytd) > 2000:
+        return None
+    return ytd
+
+
+def _positions_ytd_bases(cur, symbols):
+    """First close of the year, or the first stored close for a name listed this year.
+
+    Store only. Returns {symbol: (jan_close, last_close)}.
+    """
+    alias_of = {}
+    want = []
+    seen = set()
+    for raw in symbols or []:
+        sym = (raw or "").strip()
+        if not sym:
+            continue
+        alias = _resolve_ticker_alias(sym)
+        alias_of[sym] = alias
+        for key in (sym, alias):
+            if key and key not in seen:
+                seen.add(key)
+                want.append(key)
+    if not want:
+        return {}
+    cur.execute(
+        """
+        WITH t AS (
+            SELECT unnest(%s::text[]) AS symbol
+        ),
+        first_ever AS (
+            SELECT DISTINCT ON (p.symbol)
+                   p.symbol, p.d AS first_d, p.close AS ipo_close
+              FROM price_history p
+              JOIN t ON p.symbol = t.symbol
+             WHERE p.close IS NOT NULL AND p.close > 0
+             ORDER BY p.symbol, p.d ASC
+        ),
+        firsts AS (
+            SELECT DISTINCT ON (p.symbol)
+                   p.symbol, p.close AS jan_close
+              FROM price_history p
+              JOIN t ON p.symbol = t.symbol
+             WHERE p.d >= date_trunc('year', CURRENT_DATE)::date
+               AND p.close IS NOT NULL AND p.close > 0
+             ORDER BY p.symbol, p.d ASC
+        ),
+        lasts AS (
+            SELECT DISTINCT ON (p.symbol)
+                   p.symbol, p.close AS last_close
+              FROM price_history p
+              JOIN t ON p.symbol = t.symbol
+             WHERE p.close IS NOT NULL AND p.close > 0
+             ORDER BY p.symbol, p.d DESC
+        )
+        SELECT e.symbol, e.ipo_close, f.jan_close, l.last_close
+          FROM first_ever e
+          LEFT JOIN firsts f USING (symbol)
+          LEFT JOIN lasts  l USING (symbol)
+        """,
+        (want,),
+    )
+    by = {}
+    for row in cur.fetchall():
+        jan = row.get("jan_close")
+        if jan is None:
+            jan = row.get("ipo_close")
+        by[row["symbol"]] = (jan, row.get("last_close"))
+    out = {}
+    for sym, alias in alias_of.items():
+        hit = by.get(sym) or (by.get(alias) if alias else None)
+        if hit:
+            out[sym] = hit
+    return out
+
+
+def _attach_position_ytd(cur, result):
+    """Stamp ytd_pct on position rows. Cash and CUSIPs stay blank."""
+    skip = set()
+    symbols = []
+    for i, item in enumerate(result or []):
+        sym = item.get("symbol") or ""
+        is_cash = (
+            not sym
+            or (item.get("asset_class") or "") == "cash"
+            or _is_par_cash_symbol(sym)
+            or _is_cash_ticker(sym)
+        )
+        if is_cash:
+            item["ytd_pct"] = None
+            skip.add(i)
+        else:
+            symbols.append(sym)
+    bases = {}
+    if symbols:
+        try:
+            bases = _positions_ytd_bases(cur, symbols)
+        except Exception:
+            bases = {}
+    for i, item in enumerate(result or []):
+        if i in skip:
+            continue
+        jan, store_last = bases.get(item.get("symbol") or "", (None, None))
+        last = item.get("last_price")
+        if last is None:
+            last = store_last
+        item["ytd_pct"] = _ytd_pct(jan, last)
+
+
 @app.get("/api/fund/positions")
 def fund_positions(request: Request, fund_id: str = None):
     _require_fund_token(request)
@@ -24442,6 +24561,12 @@ def fund_positions(request: Request, fund_id: str = None):
                 for item in result:
                     item.setdefault("week52_low", None)
                     item.setdefault("week52_high", None)
+
+            try:
+                _attach_position_ytd(cur, result)
+            except Exception:
+                for item in result:
+                    item.setdefault("ytd_pct", None)
 
             print(f"[perf] fund_positions {str(fund_id or '')[:8]} {time.time()-_t0:.2f}s ({len(result)} positions)")
             _user_cache_put(cache_key, result)

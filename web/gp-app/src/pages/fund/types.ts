@@ -68,6 +68,8 @@ export type FundPosition = {
   weight_pct?: number | null
   week52_low?: number | null
   week52_high?: number | null
+  /** Price change from the first close of the year, in percent points. */
+  ytd_pct?: number | null
 }
 
 export type Waterfall = {

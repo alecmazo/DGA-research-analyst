@@ -63,6 +63,9 @@ export function FundPositionsTable({ rows }: { rows: FundPosition[] }) {
                 Since cost
               </th>
               <th className="tabular">Weight</th>
+              <th className="tabular" title="Price change from the first close of the year">
+                YTD
+              </th>
               <th>52-week range</th>
             </tr>
           </thead>
@@ -122,6 +125,9 @@ export function FundPositionsTable({ rows }: { rows: FundPosition[] }) {
                     </td>
                     <td className="tabular">
                       {curPct != null ? fmtPct(curPct, 1).replace('+', '') : '—'}
+                    </td>
+                    <td className={`tabular ${pctClass(!isCash ? p.ytd_pct : null)}`}>
+                      {!isCash && p.ytd_pct != null ? fmtPct(p.ytd_pct, 1) : '—'}
                     </td>
                     <td>
                       {isCash ? (
