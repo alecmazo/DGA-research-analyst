@@ -472,6 +472,7 @@ same repo is worked on the Mac mini at home, a laptop, and Railway deploys.
 | **52-week range** | **`ui893-20261223-week52-range`** | Open Positions on managed accounts and funds shows a 52-week range: a line, a diamond at the last price, and the low and high under the line. On a fund, Open Positions and Rebalance each take a full-width row so the range stays on screen. |
 | **Positions YTD** | **`ui894-20261223-positions-ytd`** | Open Positions on managed accounts and funds shows YTD right after Weight: the price change from the first close of the year. |
 | **Gamma financial report** | **`ui895-20261223-gamma-financial-report`** | Financial report can import a Word letter and important notes with their formatting. Generate Report still builds the Word file. Checking Gamma Presentation also builds a deck in the Annual Investment Performance Review style. |
+| **Session close** | **`ui896-20261223-session-close`** | After the regular session, Open Positions Last and watchlist prices are the official close. A store row written earlier in the evening no longer keeps yesterday's close, and an after-hours print does not replace the close. |
 | **Railway Pro** | (hosting, no build bump) | Workspace is Pro as of 2026-10-22, upgraded from Hobby. Single-process start and malloc trim stay. |
 | **Mobile Markets news** | phone OTA `mobile-ui32-markets-news-20261015` (no WEB_BUILD_VERSION bump) | Earnings and Market Wire moved from Research to Markets. Daily Brief removed from Markets. Market Pulse is GET /api/market/pulse (Yahoo/Google RSS, no LLM), ranked by |day %|. Desktop unchanged. |
 | **Mobile podcasts** | phone OTA `mobile-ui33-podcast-shows-20261026` (no WEB_BUILD_VERSION bump) | The phone player has DGA HiTech and Systems Over Goals Daily. Each episode plays its own file. Daily rows show the episode title. |
@@ -682,4 +683,4 @@ On This Mac, the card under Compare builds a ten-name book from saved local note
 - UI: Saved Reports `vN` / Δ pills; report modal delta banner + thesis timeline; Financials Value Rank spark from `ticker_metric_snapshots`.
 - APIs: `GET /api/report/{ticker}/history`, `GET /api/report/{ticker}/version/{id}`.
 
-*Last updated: 2026-12-23 · Agent: Cursor · Built: `ui895-20261223-gamma-financial-report` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui896-YYYYMMDD-slug`*
+*Last updated: 2026-12-23 · Agent: Cursor · Built: `ui896-20261223-session-close` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui897-YYYYMMDD-slug`*

@@ -4963,6 +4963,69 @@ def _wl_lite_paint(lp_id: str) -> tuple[list[str], dict]:
         return tickers, quotes
 
 
+def _us_rth_is_open() -> bool:
+    """Regular session only. After 16:00 ET, Last is the official close."""
+    try:
+        import market_data as _md
+        return bool(_md._us_rth_open({}))
+    except Exception:
+        now = _et_now()
+        if now.weekday() >= 5:
+            return False
+        mins = now.hour * 60 + now.minute
+        return (9 * 60 + 30) <= mins < (16 * 60)
+
+
+def _official_close_quotes(symbols: list[str], wall_s: float = 3.2) -> dict:
+    """Chart quotes keyed by the caller's ticker.
+
+    After the regular session this is the official close, not an after-hours
+    print and not a store row written earlier in the evening. Session-close
+    prints are written back so the next store paint matches Last.
+    """
+    originals = [str(s).strip().upper().rstrip("*") for s in (symbols or []) if s]
+    if not originals:
+        return {}
+    try:
+        import market_data as _md
+    except Exception as e:
+        print(f"[quotes] official close import: {e!s:.120}", flush=True)
+        return {}
+    ymap = {orig: _resolve_ticker_alias(orig) for orig in originals}
+    rev: dict = {}
+    for orig, ysym in ymap.items():
+        rev.setdefault(ysym, []).append(orig)
+    try:
+        mdq = _md.get_quotes(list(rev.keys()), wall_s=wall_s) or {}
+    except TypeError:
+        mdq = _md.get_quotes(list(rev.keys())) or {}
+    except Exception as e:
+        print(f"[quotes] official close: {e!s:.140}", flush=True)
+        return {}
+    out: dict = {}
+    persist: dict = {}
+    for ysym, q in (mdq or {}).items():
+        if not isinstance(q, dict) or q.get("price") is None:
+            continue
+        for orig in rev.get(str(ysym).upper(), [str(ysym).upper()]):
+            out[orig] = q
+            if (q.get("price_source") or "") == "session_close":
+                persist[orig] = {
+                    "price": q.get("price"),
+                    "pct_change": q.get("pct_change"),
+                    "source": "session_close",
+                }
+    if persist and not _us_rth_is_open():
+        # Store write is for the next paint. Do not hold Last on a slow upsert.
+        def _write(rows=persist):
+            try:
+                _persist_market_quotes(rows)
+            except Exception as e:
+                print(f"[quotes] persist close: {e!s:.120}", flush=True)
+        threading.Thread(target=_write, daemon=True, name="persist-close").start()
+    return out
+
+
 @app.get("/api/watchlist")
 def watchlist_get(request: Request, fresh: bool = False, lite: bool = False):
     """Fast watchlist for login / desk paint.
@@ -5010,11 +5073,18 @@ def watchlist_get(request: Request, fresh: bool = False, lite: bool = False):
             need: list[str] = []
             for tk in tickers:
                 entry = None if fresh else _QUOTE_CACHE.get(tk)
-                if _cache_quote_usable(entry, now, live=live):
+                cached = _cache_quote_usable(entry, now, live=live)
+                # After the close, only a chart close (or a live print) may
+                # skip the refresh. A store row cached earlier is yesterday.
+                close_cached = cached and (
+                    _us_rth_is_open()
+                    or (entry or {}).get("source") in ("session_close", "live")
+                )
+                if close_cached:
                     _watchlist_set_price(
                         quotes, tk, entry.get("price"),
                         pct=entry.get("pct_change"), as_of=entry.get("as_of"))
-                if (quotes.get(tk) or {}).get("price") is None:
+                if (quotes.get(tk) or {}).get("price") is None or not close_cached:
                     need.append(tk)
 
             # DB store first (no HTTP). A last price from the past five days
@@ -5034,16 +5104,10 @@ def watchlist_get(request: Request, fresh: bool = False, lite: bool = False):
                         _watchlist_set_price(
                             quotes, tk, q.get("price"),
                             pct=q.get("pct_change"), as_of=as_of)
-                        current = (not live) or _quote_from_current_session(as_of)
-                        if current:
-                            row = quotes.get(tk) or {}
-                            _QUOTE_CACHE[tk] = {
-                                "price": row.get("price"),
-                                "pct_change": row.get("pct"),
-                                "as_of": as_of,
-                                "_ts": now,
-                            }
-                        elif not lite:
+                        # Store as_of is the write time, not the session date.
+                        # A row written after the close can still be yesterday's
+                        # print. Paint it, then replace it with the chart close.
+                        if not lite:
                             still.append(tk)
                     need = still
                 except Exception as e:
@@ -5063,14 +5127,16 @@ def watchlist_get(request: Request, fresh: bool = False, lite: bool = False):
                     print(f"[watchlist] ytd fill failed: {e!s:.160}", flush=True)
             marks.append(("ytd", time.time()))
 
-            # Live Yahoo — MUST use shutdown(wait=False).
-            left = max(0.0, _wl_left())
-            if need and (not lite) and left >= 0.35:
+            # Chart close has its own budget. The store read already spends the
+            # 1.2s paint clock, and skipping Yahoo left yesterday's close on
+            # the watchlist after the bell (SUP_20261224_607cab66).
+            _WL_CLOSE_S = 3.5
+            if need and (not lite):
                 raw: dict = {}
                 try:
                     raw = _run_with_timeout(
-                        lambda: _batch_quotes_fast(need) or {},
-                        min(1.5, left),
+                        lambda: _official_close_quotes(need, wall_s=3.2) or {},
+                        _WL_CLOSE_S,
                         default={},
                     ) or {}
                 except Exception as e:
@@ -5084,6 +5150,14 @@ def watchlist_get(request: Request, fresh: bool = False, lite: bool = False):
                         _watchlist_set_price(
                             quotes, tk, q.get("price"),
                             pct=q.get("pct_change"), as_of=q.get("as_of"))
+                        row = quotes.get(tk) or {}
+                        _QUOTE_CACHE[tk] = {
+                            "price": row.get("price"),
+                            "pct_change": row.get("pct"),
+                            "as_of": q.get("as_of"),
+                            "source": q.get("price_source") or q.get("source"),
+                            "_ts": time.time(),
+                        }
             marks.append(("yahoo", time.time()))
 
             # Yahoo miss must not leave a dash when the store still has a
@@ -9290,7 +9364,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui895-20261223-gamma-financial-report"
+WEB_BUILD_VERSION = "ui896-20261223-session-close"
 
 
 @app.get("/api/build")
@@ -20590,8 +20664,11 @@ def _batch_quotes_fast(symbols: list[str]) -> dict:
     live = _us_session_live()
     for sym in originals:
         entry = _QUOTE_CACHE.get(sym)
+        close_cached = _us_rth_is_open() or (entry or {}).get("source") in (
+            "session_close", "live")
         if (_cache_quote_usable(entry, now, live=live)
-                and entry.get("pct_change") is not None):
+                and entry.get("pct_change") is not None
+                and close_cached):
             result[sym] = {
                 "price": entry["price"],
                 "pct_change": entry.get("pct_change"),
@@ -20631,7 +20708,8 @@ def _batch_quotes_fast(symbols: list[str]) -> dict:
                 and pct is None):
             return
         result[sym] = row
-        _QUOTE_CACHE[sym] = {**row, "_ts": now}
+        if source not in ("store", "store-fresh"):
+            _QUOTE_CACHE[sym] = {**row, "_ts": now}
 
     def _still_need(sym: str) -> bool:
         r = result.get(sym) or {}
@@ -20651,9 +20729,10 @@ def _batch_quotes_fast(symbols: list[str]) -> dict:
                 _accept(sym, dq["price"], dq.get("pct_change"),
                         source=source, as_of=dq.get("as_of"))
 
-    # Store first (no HTTP). Yahoo-first used to pin the one uvicorn worker
-    # for 6s+ on every desk /quotes poll, so /health and inbox sat in queue.
-    _fill_store([s for s in originals if _still_need(s)], 90, "store-fresh")
+    # During the regular session a 90s store row is fine. After the close a
+    # fresh store row can still be yesterday's print, so chart the close first.
+    if _us_rth_is_open():
+        _fill_store([s for s in originals if _still_need(s)], 90, "store-fresh")
 
     still = [s for s in originals if _still_need(s)]
     if still:
@@ -20664,8 +20743,8 @@ def _batch_quotes_fast(symbols: list[str]) -> dict:
             for orig, ysym in ymap.items():
                 rev.setdefault(ysym, []).append(orig)
             mdq = _run_with_timeout(
-                lambda: _md.get_quotes(list(rev.keys())) or {},
-                1.5,
+                lambda: _official_close_quotes(still, wall_s=3.2) or {},
+                3.5,
                 default={},
             ) or {}
             for ysym, q in mdq.items():
@@ -20731,7 +20810,8 @@ def batch_quotes(tickers: str = ""):
         entry = _QUOTE_CACHE.get(sym)
         if (entry and (now - entry["_ts"]) < _QUOTE_TTL
                 and entry.get("price") is not None
-                and entry.get("pct_change") is not None):
+                and entry.get("pct_change") is not None
+                and entry.get("source") not in ("store", "store-fresh")):
             result[sym] = {"price": entry["price"], "pct_change": entry.get("pct_change")}
             if entry.get("as_of"):
                 result[sym]["as_of"] = entry["as_of"]
@@ -20767,16 +20847,21 @@ def batch_quotes(tickers: str = ""):
         prev_row = result.get(sym) or {}
         if (prev_row.get("price") is not None
                 and prev_row.get("pct_change") is not None
-                and pct is None):
+                and pct is None
+                and prev_row.get("source") not in ("store", "store-fresh")):
             return
         result[sym] = row
-        _QUOTE_CACHE[sym] = {**row, "_ts": now}
+        # A store print is a fallback. Caching it as complete kept yesterday's
+        # close on Open Positions for the rest of the evening.
+        if source not in ("store", "store-fresh"):
+            _QUOTE_CACHE[sym] = {**row, "_ts": now}
 
     def _still_need(sym: str) -> bool:
         r = result.get(sym) or {}
         return r.get("price") is None or r.get("pct_change") is None
 
-    # Store before any outside source. Watchlist just wrote these prices.
+    # Store paints a last price. Chart replaces it with the official close.
+    chart_for = list(misses)
     if misses:
         try:
             stored = _db_quotes(misses, max_age_s=5 * 86400) or {}
@@ -20795,28 +20880,24 @@ def batch_quotes(tickers: str = ""):
     # ── 1) market_data Yahoo chart (bar-based prev close — authoritative day %) ─
     # Prefer this over raw fast_info alone: Yahoo chart meta often omits
     # previousClose, and chartPreviousClose is the range-start close (wrong).
-    if misses:
+    # chart replaces store — a complete store row is not today's close.
+    if chart_for:
         try:
-            import market_data as _md
-            ymap = {orig: _resolve_ticker_alias(orig) for orig in misses}
-            rev: dict = {}
-            for orig, ysym in ymap.items():
-                rev.setdefault(ysym, []).append(orig)
-            mdq = _md.get_quotes(list(rev.keys())) or {}
-            for ysym, q in mdq.items():
+            mdq = _official_close_quotes(chart_for, wall_s=3.2) or {}
+            for orig, q in mdq.items():
+                if orig not in chart_for:
+                    continue
                 px = q.get("price")
                 prev = q.get("prev_close")
                 pct = q.get("pct_change")
                 if pct is None:
                     pct = _pct_from(px, prev)
-                for orig in rev.get(ysym, [ysym]):
-                    if orig in misses:
-                        _accept(
-                            orig, px, pct, prev,
-                            source=q.get("price_source") or q.get("source") or "yahoo-chart",
-                            as_of=q.get("as_of"),
-                        )
-            misses = [s for s in misses if _still_need(s)]
+                _accept(
+                    orig, px, pct, prev,
+                    source=q.get("price_source") or q.get("source") or "yahoo-chart",
+                    as_of=q.get("as_of"),
+                )
+            misses = [s for s in chart_for if _still_need(s)]
         except Exception as e:
             print(f"[batch_quotes] market_data failed: {e!s:.140}", flush=True)
 

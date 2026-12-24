@@ -127,7 +127,7 @@ def test_watchlist_ytd_runs_before_yahoo():
     """YTD must not wait on leftover quote budget (SUP_20260908_ad9c15d1)."""
     body = _fn_src("watchlist_get")
     ytd = body.find("_watchlist_fill_ytd")
-    yahoo = body.find("_batch_quotes_fast")
+    yahoo = body.find("_official_close_quotes")
     assert ytd != -1 and yahoo != -1
     assert ytd < yahoo
     assert "budget_s=0.45" in body
@@ -194,3 +194,57 @@ def test_watchlist_yahoo_does_not_replace_quote_row():
     body = _fn_src("watchlist_get")
     assert "_watchlist_set_price" in body
     assert 'quotes[tk] = {\n                            "price": q.get("price")' not in body
+
+
+def test_watchlist_refreshes_close_after_store():
+    """Store write time is not the session close (SUP_20261224_607cab66)."""
+    body = _fn_src("watchlist_get")
+    assert "_official_close_quotes" in body
+    assert "_WL_CLOSE_S = 3.5" in body
+    assert "current = (not live) or _quote_from_current_session(as_of)" not in body
+    batch = _fn_src("batch_quotes")
+    assert "chart replaces store" in batch
+    assert "chart_for" in batch
+
+
+def test_closed_quote_uses_regular_close_when_today_bar_missing(monkeypatch):
+    """After the bell, yesterday's bar is not today's close, and after-hours is ignored."""
+    closed = datetime(2026, 12, 23, 21, 30, tzinfo=ET)
+    monkeypatch.setattr(md, "_us_now_et", lambda: closed)
+    monkeypatch.setattr(md, "_spark_bars", lambda _s: [])
+    monkeypatch.setattr(md, "_nasdaq_daily_bars", lambda _s: [])
+
+    class FakeResp:
+        status_code = 200
+
+        def json(self):
+            return {
+                "chart": {
+                    "result": [{
+                        "meta": {
+                            "regularMarketPrice": 734.44,
+                            "postMarketPrice": 740.10,
+                            "regularMarketTime": _ts("2026-12-23 16:00:00"),
+                            "marketState": "POST",
+                        },
+                        "timestamp": [
+                            _ts("2026-12-22 16:00:00"),
+                        ],
+                        "indicators": {
+                            "quote": [{"close": [728.70]}],
+                        },
+                    }],
+                },
+            }
+
+    import types
+    fake_req = types.ModuleType("requests")
+    fake_req.get = lambda *_a, **_k: FakeResp()
+    monkeypatch.setitem(sys.modules, "requests", fake_req)
+
+    row = md._yahoo_chart_quote("SPY")
+    assert row is not None
+    assert abs(row["price"] - 734.44) < 1e-6
+    assert row["as_of"] == "2026-12-23"
+    assert row["price_source"] == "session_close"
+    assert abs(row["prev_close"] - 728.70) < 1e-6

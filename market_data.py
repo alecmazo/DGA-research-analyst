@@ -490,12 +490,28 @@ def _yahoo_chart_quote(symbol: str) -> dict | None:
             rth_open = _us_rth_open(meta)
             last_sess = _last_completed_us_session_date()
 
-            live_px = _f(meta.get("regularMarketPrice")
-                         or meta.get("postMarketPrice")
-                         or meta.get("preMarketPrice"))
+            # Regular-session print only. After-hours and pre-market prints
+            # must not replace the official close (SUP_20261224_607cab66).
+            live_px = _f(meta.get("regularMarketPrice"))
             bar_last = closes[-1] if closes else None
             bar_last_date = bars[-1][0] if bars else None
             bar_prev = closes[-2] if len(closes) >= 2 else None
+            sess_bar = None
+            if last_sess:
+                for _d, _c in reversed(bars):
+                    if _d == last_sess:
+                        sess_bar = _c
+                        break
+            reg_day = None
+            try:
+                _rt = meta.get("regularMarketTime")
+                if _rt is not None:
+                    from datetime import datetime as _dt, timezone as _tz
+                    from zoneinfo import ZoneInfo as _ZI
+                    reg_day = _dt.fromtimestamp(int(_rt), tz=_tz.utc).astimezone(
+                        _ZI("America/New_York")).date().isoformat()
+            except Exception:
+                reg_day = None
 
             # ── Price ────────────────────────────────────────────────────
             # RTH open → live last trade. Otherwise pin last completed session
@@ -509,25 +525,36 @@ def _yahoo_chart_quote(symbol: str) -> dict | None:
                 # as_of = today's session while RTH is open
                 as_of = _us_now_et().date().isoformat()
             else:
-                # Market closed (weekend / holiday / pre / post): official close
-                if bar_last is not None:
+                # Market closed (weekend / holiday / pre / post): official close.
+                # A daily bar that is still yesterday is not today's close.
+                # Yahoo often publishes regularMarketPrice (the 16:00 print)
+                # before that session's daily bar lands.
+                if sess_bar is not None:
+                    px = sess_bar
+                    price_source = "session_close"
+                    as_of = last_sess
+                elif (live_px is not None and last_sess
+                        and (reg_day == last_sess or reg_day is None)
+                        and (not bar_last_date or bar_last_date < last_sess)):
+                    px = live_px
+                    price_source = "session_close"
+                    as_of = last_sess
+                elif bar_last is not None:
                     px = bar_last
                     price_source = "session_close"
                     as_of = bar_last_date
-                    # If bar is older than last completed session, still use it
-                    # (holiday) but keep as_of honest.
                 else:
                     px = live_px
                     price_source = "meta_fallback"
                     as_of = last_sess
-                # If meta live print drifts from last bar while closed, bar wins
-                if (px is not None and bar_last is not None
-                        and abs(float(px) - float(bar_last)) > max(0.02, 0.002 * abs(bar_last))):
-                    # Prefer bar when closed — it's the official daily close
+                # If a later bar disagrees with the pinned close, the bar for
+                # the completed session still wins. An older bar does not.
+                if (px is not None and sess_bar is not None
+                        and abs(float(px) - float(sess_bar)) > max(0.02, 0.002 * abs(sess_bar))):
                     if not rth_open:
-                        px = bar_last
+                        px = sess_bar
                         price_source = "session_close"
-                        as_of = bar_last_date
+                        as_of = last_sess
 
             if px is None:
                 continue
@@ -699,7 +726,7 @@ def _yf_expirations(symbol: str) -> list:
 
 
 # ── Unified public API (Yahoo + optional Tiingo; no Tradier) ─────────────────
-def get_quotes(symbols: list) -> dict:
+def get_quotes(symbols: list, wall_s: float | None = None) -> dict:
     """{SYM: quote}. Yahoo chart first (parallel); Tiingo fills gaps when key is set."""
     from concurrent.futures import ThreadPoolExecutor, as_completed
     symbols = [s.strip().upper() for s in symbols if s and s.strip()]
@@ -711,7 +738,10 @@ def get_quotes(symbols: list) -> dict:
     # executor.__exit__ calls shutdown(wait=True) and hangs the request while
     # Yahoo workers finish (watchlist / idea-feed freeze).
     workers = min(12, max(1, len(symbols)))
-    wall_s = float(os.environ.get("QUOTE_FANOUT_TIMEOUT_S", "1.5") or 1.5)
+    if wall_s is None:
+        wall_s = float(os.environ.get("QUOTE_FANOUT_TIMEOUT_S", "1.5") or 1.5)
+    else:
+        wall_s = float(wall_s)
     ex = ThreadPoolExecutor(max_workers=workers)
     try:
         futs = {ex.submit(_yahoo_chart_quote, sym): sym for sym in symbols}
