@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { api } from '@/lib/api'
+import { getCachedUser } from '@/lib/auth'
 import { renderMd } from '@/lib/md'
 import widgetStyles from './deskWidgets.module.css'
 import styles from './ResearchNotesCard.module.css'
@@ -37,6 +38,58 @@ function noteDate(note: { date_str?: string; updated_at?: string }): string {
   return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : stamp
 }
 
+function printableGraphic(html: string): string {
+  const cleaned = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+  const printCss =
+    '<style>@media print{html,body{-webkit-print-color-adjust:exact;print-color-adjust:exact;}}</style>'
+  if (/<\/head>/i.test(cleaned)) return cleaned.replace(/<\/head>/i, `${printCss}</head>`)
+  return `${printCss}${cleaned}`
+}
+
+async function loadNote(noteId: string): Promise<NoteDetail> {
+  return api<NoteDetail>(`/api/finance-manager/notes/${encodeURIComponent(noteId)}`)
+}
+
+async function printGraphicNote(noteId: string, htmlReady?: string): Promise<void> {
+  const win = window.open('', '_blank')
+  if (!win) throw new Error('Pop-up blocked. Allow windows for this site, then print again.')
+  try {
+    win.document.write('<p style="font-family:sans-serif;padding:20px;color:#64748b;">Preparing the graphic note…</p>')
+    const html = (htmlReady || '').trim() || String((await loadNote(noteId)).html || '').trim()
+    if (!html) throw new Error('This note has no graphic page to print.')
+    win.document.open()
+    win.document.write(printableGraphic(html))
+    win.document.close()
+    win.focus()
+    window.setTimeout(() => {
+      try {
+        win.print()
+      } catch {
+        /* the opened page can still be printed from the browser */
+      }
+    }, 300)
+  } catch (e) {
+    try {
+      win.close()
+    } catch {
+      /* */
+    }
+    throw e
+  }
+}
+
+async function emailGraphicNote(noteId: string): Promise<string | null> {
+  const def = getCachedUser()?.email || ''
+  const to = window.prompt('Email this graphic research note to:', def)
+  if (!to) return null
+  const sent = await api<{ ok?: boolean; detail?: string; sent_to?: string }>(
+    `/api/finance-manager/notes/${encodeURIComponent(noteId)}/email`,
+    { method: 'POST', body: JSON.stringify({ to }) },
+  )
+  if (!sent.ok) throw new Error(sent.detail || 'Email failed')
+  return sent.sent_to || to
+}
+
 function ResearchNoteModal({
   noteId,
   onClose,
@@ -47,6 +100,8 @@ function ResearchNoteModal({
   const [note, setNote] = useState<NoteDetail | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState<'print' | 'email' | null>(null)
+  const [shareNote, setShareNote] = useState<string | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -55,9 +110,7 @@ function ResearchNoteModal({
       setErr(null)
       setNote(null)
       try {
-        const data = await api<NoteDetail>(
-          `/api/finance-manager/notes/${encodeURIComponent(noteId)}`,
-        )
+        const data = await loadNote(noteId)
         if (!alive) return
         setNote(data)
       } catch (e) {
@@ -118,6 +171,39 @@ function ResearchNoteModal({
             ) : null}
           </div>
           <div className={styles.actions}>
+            {hasHtml ? (
+              <>
+                <Button
+                  size="sm"
+                  disabled={!!busy || loading}
+                  onClick={() => {
+                    setBusy('print')
+                    setShareNote(null)
+                    void printGraphicNote(noteId, typeof note?.html === 'string' ? note.html : '')
+                      .catch((e) => setErr(e instanceof Error ? e.message : 'Could not print this note'))
+                      .finally(() => setBusy(null))
+                  }}
+                >
+                  {busy === 'print' ? 'Printing…' : 'Print'}
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={!!busy || loading}
+                  onClick={() => {
+                    setBusy('email')
+                    setShareNote(null)
+                    void emailGraphicNote(noteId)
+                      .then((to) => {
+                        if (to) setShareNote(`Sent to ${to}`)
+                      })
+                      .catch((e) => setErr(e instanceof Error ? e.message : 'Could not email this note'))
+                      .finally(() => setBusy(null))
+                  }}
+                >
+                  {busy === 'email' ? 'Sending…' : 'Email'}
+                </Button>
+              </>
+            ) : null}
             {reportUrl ? (
               <a
                 href={reportUrl}
@@ -133,6 +219,7 @@ function ResearchNoteModal({
             </Button>
           </div>
         </header>
+        {shareNote ? <div className={styles.shareNote}>{shareNote}</div> : null}
         <div className={hasHtml ? styles.bodyFrame : styles.body}>
           {loading && <div className={styles.empty}>Loading note…</div>}
           {err && <div className={styles.error}>{err}</div>}
@@ -164,6 +251,9 @@ export function ResearchNotesCard({ refreshKey = 0 }: Props) {
   const [loading, setLoading] = useState(true)
   const [err, setErr] = useState<string | null>(null)
   const [openId, setOpenId] = useState<string | null>(null)
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const [shareNote, setShareNote] = useState<string | null>(null)
+  const [shareErr, setShareErr] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     setErr(null)
@@ -188,13 +278,15 @@ export function ResearchNotesCard({ refreshKey = 0 }: Props) {
         <p className={styles.empty}>Loading research notes…</p>
       ) : null}
       {err ? <p className={styles.error}>Could not load research notes.</p> : null}
+      {shareErr ? <p className={styles.error}>{shareErr}</p> : null}
       {!loading && !err && notes.length === 0 ? (
         <p className={styles.empty}>No research notes yet.</p>
       ) : null}
+      {shareNote ? <p className={styles.shareNote}>{shareNote}</p> : null}
       {notes.length > 0 ? (
         <ul className={styles.list}>
           {notes.map((note) => (
-            <li key={note.id}>
+            <li key={note.id} className={styles.item}>
               <button
                 type="button"
                 className={styles.row}
@@ -203,6 +295,45 @@ export function ResearchNotesCard({ refreshKey = 0 }: Props) {
                 <span className={styles.rowTitle}>{note.title || note.id}</span>
                 <span className={styles.rowDate}>{noteDate(note) || '—'}</span>
               </button>
+              {note.has_html ? (
+                <div className={styles.rowActions}>
+                  <Button
+                    size="sm"
+                    disabled={busyId === note.id}
+                    onClick={() => {
+                      setBusyId(note.id)
+                      setShareNote(null)
+                      setShareErr(null)
+                      void printGraphicNote(note.id)
+                        .catch((e) =>
+                          setShareErr(e instanceof Error ? e.message : 'Could not print this note'),
+                        )
+                        .finally(() => setBusyId(null))
+                    }}
+                  >
+                    Print
+                  </Button>
+                  <Button
+                    size="sm"
+                    disabled={busyId === note.id}
+                    onClick={() => {
+                      setBusyId(note.id)
+                      setShareNote(null)
+                      setShareErr(null)
+                      void emailGraphicNote(note.id)
+                        .then((to) => {
+                          if (to) setShareNote(`Sent to ${to}`)
+                        })
+                        .catch((e) =>
+                          setShareErr(e instanceof Error ? e.message : 'Could not email this note'),
+                        )
+                        .finally(() => setBusyId(null))
+                    }}
+                  >
+                    Email
+                  </Button>
+                </div>
+              ) : null}
             </li>
           ))}
         </ul>

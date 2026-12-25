@@ -9368,7 +9368,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui899-20261225-research-notes"
+WEB_BUILD_VERSION = "ui900-20261225-research-note-share"
 
 
 @app.get("/api/build")
@@ -21426,14 +21426,249 @@ def list_finance_manager_notes():
     return {"notes": out}
 
 
-@app.get("/api/finance-manager/notes/{note_id}")
-def get_finance_manager_note(note_id: str):
-    """Full research note for the Desk modal, including markdown and html."""
+def _desk_note_or_404(note_id: str) -> dict:
     wanted = str(note_id or "").strip()
     for n in _desk_notes_store():
         if str(n.get("id") or "") == wanted:
             return n
     raise HTTPException(status_code=404, detail="Note not found")
+
+
+def _desk_note_graphic_html(note: dict) -> str:
+    raw = note.get("html")
+    if not isinstance(raw, str) or not raw.strip():
+        raise HTTPException(status_code=400, detail="This note has no graphic page.")
+    return raw
+
+
+def _render_graphic_note_pdf(html_doc: str) -> bytes:
+    """Graphic notes use CSS the research PDF engine drops. Prefer WeasyPrint."""
+    try:
+        return _render_report_pdf(html_doc)
+    except Exception as weasy_err:
+        try:
+            return _render_research_pdf(html_doc)
+        except Exception as xhtml_err:
+            raise RuntimeError(
+                f"weasyprint: {weasy_err!s:.160}; xhtml2pdf: {xhtml_err!s:.160}"
+            ) from xhtml_err
+
+
+def _send_email_with_attachments(
+    to_addr: str,
+    subject: str,
+    text_html: str,
+    attachments: list[tuple[str, bytes, str]],
+) -> dict:
+    """Send one email with one or more attachments. Tries Resend, then Gmail."""
+    import base64 as _b64
+
+    resend_key = os.environ.get("RESEND_API_KEY", "")
+    if resend_key:
+        result = _send_via_resend_with_attachments(to_addr, subject, text_html, attachments)
+        if result.get("ok"):
+            return result
+        print(f"[email] Resend attachments failed ({result.get('error')}), trying Gmail SMTP…")
+    gmail_user = os.environ.get("GMAIL_USER", "")
+    gmail_pwd = os.environ.get("GMAIL_APP_PASSWORD", "")
+    if gmail_user and gmail_pwd:
+        return _send_via_gmail_with_attachments(to_addr, subject, text_html, attachments)
+    return {"ok": False, "error": "No email transport configured"}
+
+
+def _send_via_resend_with_attachments(
+    to_addr: str,
+    subject: str,
+    html_body: str,
+    attachments: list[tuple[str, bytes, str]],
+) -> dict:
+    import base64 as _b64
+    import http.client
+    import ssl
+
+    resend_key = os.environ.get("RESEND_API_KEY", "")
+    resend_from = os.environ.get("RESEND_FROM", "") or "DGA Capital <reports@dgacapital.com>"
+    if not resend_key:
+        return {"ok": False, "error": "RESEND_API_KEY not set"}
+    payload = json.dumps({
+        "from": resend_from,
+        "to": [to_addr],
+        "subject": subject,
+        "html": html_body,
+        "attachments": [
+            {
+                "filename": filename,
+                "content": _b64.b64encode(content).decode("ascii"),
+                "content_type": content_type,
+            }
+            for filename, content, content_type in attachments
+        ],
+    }).encode()
+    api_host = "api.resend.com"
+    try:
+        raw_sock, ipv4 = _force_ipv4_connect(api_host, 443)
+        ctx = ssl.create_default_context()
+        ssl_sock = ctx.wrap_socket(raw_sock, server_hostname=api_host)
+        conn = http.client.HTTPSConnection(api_host, 443, timeout=40)
+        conn.sock = ssl_sock
+        conn.request("POST", "/emails", body=payload, headers={
+            "Authorization": f"Bearer {resend_key}",
+            "Content-Type": "application/json",
+            "User-Agent": "DGA-Capital-Server/1.0",
+            "Accept": "application/json",
+        })
+        resp = conn.getresponse()
+        resp_body = resp.read().decode("utf-8", "replace")
+        if resp.status >= 400:
+            return {"ok": False, "error": f"Resend HTTP {resp.status}: {resp_body[:300]}", "ipv4": ipv4}
+        return {"ok": True, "transport": "resend+attachments", "ipv4": ipv4, "sent_to": to_addr}
+    except OSError as e:
+        return {"ok": False, "error": f"Network error: {e}"}
+    except Exception as e:
+        return {"ok": False, "error": f"Resend attachment request failed: {e}"}
+
+
+def _send_via_gmail_with_attachments(
+    to_addr: str,
+    subject: str,
+    html_body: str,
+    attachments: list[tuple[str, bytes, str]],
+) -> dict:
+    import smtplib
+    import ssl
+    from email import encoders
+    from email.mime.base import MIMEBase
+    from email.mime.multipart import MIMEMultipart
+    from email.mime.text import MIMEText
+
+    gmail_user = os.environ.get("GMAIL_USER", "")
+    gmail_pwd = os.environ.get("GMAIL_APP_PASSWORD", "")
+    if not gmail_user or not gmail_pwd:
+        return {"ok": False, "error": "GMAIL_USER or GMAIL_APP_PASSWORD not set"}
+
+    msg = MIMEMultipart("mixed")
+    msg["Subject"] = subject
+    msg["From"] = f"DGA Capital Reports <{gmail_user}>"
+    msg["To"] = to_addr
+    msg.attach(MIMEText(html_body, "html"))
+    for filename, content, content_type in attachments:
+        main, _, sub = (content_type or "application/octet-stream").partition("/")
+        part = MIMEBase(main or "application", sub or "octet-stream")
+        part.set_payload(content)
+        encoders.encode_base64(part)
+        part.add_header("Content-Disposition", f'attachment; filename="{filename}"')
+        msg.attach(part)
+
+    last_err = None
+    for port, use_ssl in [(587, False), (465, True)]:
+        try:
+            raw_sock, ipv4 = _force_ipv4_connect("smtp.gmail.com", port)
+            ctx = ssl.create_default_context()
+            if use_ssl:
+                ssl_sock = ctx.wrap_socket(raw_sock, server_hostname="smtp.gmail.com")
+                smtp = smtplib.SMTP_SSL.__new__(smtplib.SMTP_SSL)
+                smtplib.SMTP.__init__(smtp, timeout=30)
+                smtp.sock = ssl_sock
+                smtp.file = ssl_sock.makefile("rb")
+                smtp._tls_established = True
+                smtp.ehlo("smtp.gmail.com")
+            else:
+                smtp = smtplib.SMTP.__new__(smtplib.SMTP)
+                smtplib.SMTP.__init__(smtp, timeout=30)
+                smtp.sock = raw_sock
+                smtp.file = raw_sock.makefile("rb")
+                smtp.ehlo("smtp.gmail.com")
+                smtp.starttls(context=ctx)
+                smtp.ehlo("smtp.gmail.com")
+            smtp.login(gmail_user, gmail_pwd)
+            smtp.sendmail(gmail_user, [to_addr], msg.as_string())
+            smtp.quit()
+            return {"ok": True, "transport": "gmail+attachments", "ipv4": ipv4, "sent_to": to_addr}
+        except Exception as e:
+            last_err = f"port {port}: {e}"
+    return {"ok": False, "error": f"Gmail SMTP failed: {last_err}"}
+
+
+@app.get("/api/finance-manager/notes/{note_id}")
+def get_finance_manager_note(note_id: str):
+    """Full research note for the Desk modal, including markdown and html."""
+    return _desk_note_or_404(note_id)
+
+
+@app.get("/api/finance-manager/notes/{note_id}/print")
+def print_finance_manager_note(note_id: str, request: Request):
+    """Printable graphic research note. The browser print dialog keeps the charts."""
+    claims = _claims_or_401(request)
+    if claims.get("role") not in ("gp", "admin"):
+        raise HTTPException(403, "GP only")
+    note = _desk_note_or_404(note_id)
+    from api.domains.desk_notes import graphic_print_html
+    try:
+        doc = graphic_print_html(
+            _desk_note_graphic_html(note),
+            str(note.get("title") or ""),
+            autoprint=True,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    from fastapi.responses import HTMLResponse
+    return HTMLResponse(doc)
+
+
+class DeskNoteEmailRequest(BaseModel):
+    to: str = ""
+
+
+@app.post("/api/finance-manager/notes/{note_id}/email")
+def email_finance_manager_note(note_id: str, body: DeskNoteEmailRequest, request: Request):
+    """Email a graphic research note as a PDF, with the graphic HTML attached."""
+    claims = _claims_or_401(request)
+    if claims.get("role") not in ("gp", "admin"):
+        raise HTTPException(403, "GP only")
+    if _request_is_demo(request):
+        raise HTTPException(403, "Demo sessions cannot email")
+    to_addr = (body.to or "").strip()
+    if not _valid_email_addr(to_addr):
+        raise HTTPException(400, "A valid recipient email is required.")
+    note = _desk_note_or_404(note_id)
+    from api.domains.desk_notes import graphic_print_html, note_filename, strip_note_scripts
+    title = str(note.get("title") or "Research note").strip() or "Research note"
+    try:
+        graphic = graphic_print_html(_desk_note_graphic_html(note), title, autoprint=False)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    attachments: list[tuple[str, bytes, str]] = []
+    try:
+        pdf = _render_graphic_note_pdf(graphic)
+        attachments.append((note_filename(title, "pdf"), pdf, "application/pdf"))
+    except Exception as exc:
+        print(f"[desk-notes] graphic PDF failed: {exc}")
+    html_bytes = strip_note_scripts(_desk_note_graphic_html(note)).encode("utf-8")
+    attachments.append((note_filename(title, "html"), html_bytes, "text/html"))
+    import html as _html
+    subject = f"DGA Capital — {title}"[:180]
+    email_html = (
+        '<div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;'
+        'color:#0A1628;max-width:560px;">'
+        '<div style="background:#0A1628;padding:16px 18px;border-radius:8px 8px 0 0;">'
+        '<div style="color:#fff;font-weight:800;font-size:15px;letter-spacing:0.6px;">DGA CAPITAL</div>'
+        '<div style="color:#5BB8D4;font-size:11px;font-weight:700;letter-spacing:0.8px;'
+        'text-transform:uppercase;margin-top:3px;">Research note</div>'
+        '</div>'
+        '<div style="border:1px solid #e2e8f0;border-top:3px solid #5BB8D4;'
+        'padding:16px 18px;border-radius:0 0 8px 8px;">'
+        f'<p style="margin:0 0 12px;font-size:14px;line-height:1.5;">'
+        f'Please find the attached graphic research note '
+        f'<strong>{_html.escape(title)}</strong>.</p>'
+        '<p style="color:#94a3b8;font-size:11px;margin:0;line-height:1.45;">'
+        'The HTML file is the graphic note. Open it in a browser to print the charts. '
+        'DGA Capital · Confidential — for the intended recipient only. '
+        'Not investment advice.</p></div></div>'
+    )
+    res = _send_email_with_attachments(to_addr, subject, email_html, attachments)
+    if not res.get("ok"):
+        raise HTTPException(502, res.get("error", "Email send failed"))
+    return {"ok": True, "sent_to": to_addr, "transport": res.get("transport")}
 
 
 @app.get("/api/daily-brief/latest")
