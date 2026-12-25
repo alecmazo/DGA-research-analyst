@@ -7,6 +7,7 @@ import { SavedReports } from '@/components/desk/SavedReports'
 import { CompanyBrief } from '@/components/desk/CompanyBrief'
 import { DeskBoard } from '@/components/desk/DeskBoard'
 import { IndexDrawdownCard } from '@/components/desk/IndexDrawdownCard'
+import { ResearchNotesCard } from '@/components/desk/ResearchNotesCard'
 import { EarningsCard } from '@/components/desk/EarningsCard'
 import { StockPeek } from '@/components/layout/StockPeek'
 import { MarketWire } from '@/components/desk/MarketWire'
@@ -928,6 +929,12 @@ export function DeskPage() {
       title: 'Index drawdown analysis',
       flush: true,
       children: <IndexDrawdownCard />,
+    },
+    {
+      id: 'research' as const,
+      title: 'Research notes',
+      flush: true,
+      children: <ResearchNotesCard refreshKey={reportsKey} />,
     },
   ]
 

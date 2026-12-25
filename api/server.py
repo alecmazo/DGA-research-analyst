@@ -1521,6 +1521,10 @@ async def auth_middleware(request: Request, call_next):
             or path.startswith("/branding/")
             or path.startswith("/weddings-site")
             or not path.startswith("/api/")
+            # Finance Manager Bot posts Desk research notes. Path-only public
+            # matching would also open GET /api/finance-manager/notes, so only
+            # POST is public here; the handler still requires the bearer token.
+            or (request.method == "POST" and path == "/api/finance-manager/notes")
             # Sliw wedding storefront (public lead form + config — no PII leak)
             or path.startswith("/api/sliw/public/")
             # Podcast audio + RSS feed must be public so <audio> tags and
@@ -9364,7 +9368,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui898-20261224-gamma-report"
+WEB_BUILD_VERSION = "ui899-20261225-research-notes"
 
 
 @app.get("/api/build")
@@ -21296,6 +21300,140 @@ async def post_finance_manager_briefing(request: Request):
     if not _kv_put("finance_manager.daily_briefing", payload):
         raise HTTPException(status_code=503, detail="Could not store the briefing")
     return {"ok": True, "date_str": date_str, "chars": len(markdown)}
+
+
+_DESK_NOTE_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,120}$")
+_DESK_NOTES_KV = "finance_manager.desk_notes"
+_DESK_NOTE_MD_MAX = 24000
+_DESK_NOTE_HTML_MAX = 200000
+
+
+def _desk_notes_store() -> list:
+    raw = _kv_get(_DESK_NOTES_KV)
+    if not isinstance(raw, list):
+        return []
+    return [n for n in raw if isinstance(n, dict)]
+
+
+def _desk_note_sort_key(note: dict) -> str:
+    return str(note.get("updated_at") or note.get("date_str") or "")
+
+
+def _require_finance_manager_bot(request: Request) -> None:
+    """Same bearer check as POST /api/finance-manager/briefing."""
+    expected = os.environ.get("FINANCE_MANAGER_BOT_TOKEN", "")
+    auth = request.headers.get("authorization", "")
+    given = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+    if not expected or not hmac.compare_digest(
+            given.encode("utf-8"), expected.encode("utf-8")):
+        raise HTTPException(status_code=403, detail="Forbidden")
+
+
+@app.post("/api/finance-manager/notes")
+async def post_finance_manager_note(request: Request):
+    """File a Finance Manager Bot research note for the Desk Research notes card.
+
+    Auth: `Authorization: Bearer <FINANCE_MANAGER_BOT_TOKEN>` (constant-time
+    compare). 403 when the env var is unset or the token is wrong.
+    Body: {"id", "title", "markdown", "date_str"} plus optional "html" and "url".
+    Stored as a list at kv_store key `finance_manager.desk_notes`. Upserts by id.
+    """
+    _require_finance_manager_bot(request)
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="JSON body required")
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="JSON object required")
+
+    note_id = str(body.get("id") or "").strip()
+    title = str(body.get("title") or "").strip()
+    markdown = body.get("markdown")
+    if not note_id or not title or not isinstance(markdown, str) or not markdown.strip():
+        raise HTTPException(status_code=400, detail="id, title, and markdown are required")
+    if not _DESK_NOTE_ID_RE.match(note_id):
+        raise HTTPException(status_code=400, detail="id must be 1-120 letters, digits, '.', '_', or '-'")
+    if len(markdown) > _DESK_NOTE_MD_MAX:
+        raise HTTPException(status_code=400, detail="markdown is too long")
+
+    date_raw = body.get("date_str")
+    date_str = "" if date_raw is None else str(date_raw).strip()
+
+    html = None
+    if "html" in body and body.get("html") is not None:
+        html = body.get("html")
+        if not isinstance(html, str):
+            raise HTTPException(status_code=400, detail="html must be a string")
+        if len(html) > _DESK_NOTE_HTML_MAX:
+            raise HTTPException(status_code=400, detail="html is too long")
+
+    url = None
+    if "url" in body and body.get("url") is not None:
+        raw_url = body.get("url")
+        if not isinstance(raw_url, str):
+            raise HTTPException(status_code=400, detail="url must be a string")
+        url = raw_url.strip()
+        if url and not (url.startswith("http://") or url.startswith("https://")):
+            raise HTTPException(status_code=400, detail="url must start with http:// or https://")
+        if not url:
+            url = None
+
+    notes = _desk_notes_store()
+    now = datetime.now(timezone.utc).isoformat()
+    existing = next((n for n in notes if str(n.get("id") or "") == note_id), None)
+    stored = {
+        "id": note_id,
+        "title": title,
+        "markdown": markdown,
+        "date_str": date_str,
+        "created_at": (existing.get("created_at") if existing and existing.get("created_at") else now),
+        "updated_at": now,
+    }
+    if html is not None:
+        stored["html"] = html
+    if url:
+        stored["url"] = url
+
+    updated = existing is not None
+    if updated:
+        notes = [stored if str(n.get("id") or "") == note_id else n for n in notes]
+    else:
+        notes.append(stored)
+
+    if not _kv_put(_DESK_NOTES_KV, notes):
+        raise HTTPException(status_code=503, detail="Could not store the note")
+    return {"ok": True, "id": note_id, "updated": updated, "count": len(notes)}
+
+
+@app.get("/api/finance-manager/notes")
+def list_finance_manager_notes():
+    """Desk list of research notes, newest first. Omits markdown and html."""
+    notes = sorted(_desk_notes_store(), key=_desk_note_sort_key, reverse=True)
+    out = []
+    for n in notes:
+        note_id = str(n.get("id") or "").strip()
+        if not note_id:
+            continue
+        item = {
+            "id": note_id,
+            "title": n.get("title") or "",
+            "date_str": n.get("date_str") or "",
+            "updated_at": n.get("updated_at") or "",
+            "url": n.get("url") or None,
+            "has_html": bool(n.get("html")),
+        }
+        out.append(item)
+    return {"notes": out}
+
+
+@app.get("/api/finance-manager/notes/{note_id}")
+def get_finance_manager_note(note_id: str):
+    """Full research note for the Desk modal, including markdown and html."""
+    wanted = str(note_id or "").strip()
+    for n in _desk_notes_store():
+        if str(n.get("id") or "") == wanted:
+            return n
+    raise HTTPException(status_code=404, detail="Note not found")
 
 
 @app.get("/api/daily-brief/latest")
