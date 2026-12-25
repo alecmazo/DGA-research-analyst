@@ -9368,7 +9368,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui900-20261225-research-note-share"
+WEB_BUILD_VERSION = "ui901-20261225-desk-notes-retry"
 
 
 @app.get("/api/build")
@@ -21308,8 +21308,46 @@ _DESK_NOTE_MD_MAX = 24000
 _DESK_NOTE_HTML_MAX = 200000
 
 
+def _desk_notes_read_direct():
+    """Read desk notes on a short direct connection.
+
+    `_kv_get` returns None both when the key is missing and when the pool
+    read fails. A failed read used to look like an empty Desk card, and a
+    stalled pool checkout showed up in the browser as Failed to fetch.
+    """
+    if not _PSYCOPG2_OK or not os.environ.get("DATABASE_URL"):
+        raise HTTPException(status_code=503, detail="Research notes are unavailable")
+    conn = None
+    try:
+        kwargs = _pg_connect_kwargs()
+        kwargs["connect_timeout"] = 5
+        kwargs["options"] = (
+            "-c idle_in_transaction_session_timeout=15000 "
+            "-c statement_timeout=8000"
+        )
+        conn = psycopg2.connect(os.environ["DATABASE_URL"], **kwargs)
+        conn.autocommit = True
+        with conn.cursor() as cur:
+            cur.execute("SELECT v FROM kv_store WHERE k = %s", (_DESK_NOTES_KV,))
+            row = cur.fetchone()
+            return row[0] if row else None
+    except HTTPException:
+        raise
+    except Exception as exc:
+        print(f"[desk-notes] direct read failed: {exc!s:.160}", flush=True)
+        raise HTTPException(status_code=503, detail="Research notes are unavailable") from exc
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
 def _desk_notes_store() -> list:
     raw = _kv_get(_DESK_NOTES_KV)
+    if raw is None:
+        raw = _desk_notes_read_direct()
     if not isinstance(raw, list):
         return []
     return [n for n in raw if isinstance(n, dict)]

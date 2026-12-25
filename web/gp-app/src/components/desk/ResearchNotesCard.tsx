@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/Button'
-import { api } from '@/lib/api'
+import { api, apiRetry } from '@/lib/api'
 import { getCachedUser } from '@/lib/auth'
+import { delayAfterWatchlist } from '@/lib/deskBoot'
 import { renderMd } from '@/lib/md'
 import widgetStyles from './deskWidgets.module.css'
 import styles from './ResearchNotesCard.module.css'
@@ -47,7 +48,7 @@ function printableGraphic(html: string): string {
 }
 
 async function loadNote(noteId: string): Promise<NoteDetail> {
-  return api<NoteDetail>(`/api/finance-manager/notes/${encodeURIComponent(noteId)}`)
+  return apiRetry<NoteDetail>(`/api/finance-manager/notes/${encodeURIComponent(noteId)}`)
 }
 
 async function printGraphicNote(noteId: string, htmlReady?: string): Promise<void> {
@@ -257,8 +258,9 @@ export function ResearchNotesCard({ refreshKey = 0 }: Props) {
 
   const load = useCallback(async () => {
     setErr(null)
+    setLoading(true)
     try {
-      const data = await api<ListResponse>('/api/finance-manager/notes')
+      const data = await apiRetry<ListResponse>('/api/finance-manager/notes')
       const rows = Array.isArray(data?.notes) ? data.notes : []
       setNotes(rows.filter((row) => row && row.id))
     } catch (e) {
@@ -269,7 +271,7 @@ export function ResearchNotesCard({ refreshKey = 0 }: Props) {
   }, [])
 
   useEffect(() => {
-    void load()
+    return delayAfterWatchlist(refreshKey ? 0 : 700, () => void load())
   }, [load, refreshKey])
 
   return (
@@ -277,7 +279,14 @@ export function ResearchNotesCard({ refreshKey = 0 }: Props) {
       {loading && notes.length === 0 && !err ? (
         <p className={styles.empty}>Loading research notes…</p>
       ) : null}
-      {err ? <p className={styles.error}>Could not load research notes.</p> : null}
+      {err ? (
+        <p className={styles.error}>
+          Could not load research notes.{' '}
+          <button type="button" className={styles.retry} onClick={() => void load()}>
+            Retry
+          </button>
+        </p>
+      ) : null}
       {shareErr ? <p className={styles.error}>{shareErr}</p> : null}
       {!loading && !err && notes.length === 0 ? (
         <p className={styles.empty}>No research notes yet.</p>

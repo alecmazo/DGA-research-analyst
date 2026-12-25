@@ -172,6 +172,7 @@ Human greenlit high-ROI package: **GP → mobile research → LP**, light termin
 | 2026-12-24 | Cursor → all | **ui898-20261224-gamma-report.** Gamma Presentation on the financial report sends a server User-Agent, so Cloudflare stops returning 403 error code 1010. Claims released. |
 | 2026-12-25 | Cursor → all | **ui899-20261225-research-notes.** The Desk has a Research notes card for Finance Manager Bot reports. Claims released. |
 | 2026-12-25 | Cursor → all | **ui900-20261225-research-note-share.** Graphic research notes on the Desk can be printed and emailed. Claims released. |
+| 2026-12-25 | Cursor → all | **ui901-20261225-desk-notes-retry.** Research notes and Headlines retry a dropped Desk fetch. Claims released. |
 
 ---
 

@@ -28,4 +28,10 @@ def test_research_notes_card_can_print_and_email_graphic_notes():
     assert "printGraphicNote" in card
     assert '@app.post("/api/finance-manager/notes/{note_id}/email")' in server
     assert '@app.get("/api/finance-manager/notes/{note_id}/print")' in server
-    assert 'WEB_BUILD_VERSION = "ui900-20261225-research-note-share"' in server
+    assert "apiRetry" in card
+    assert "delayAfterWatchlist" in card
+    assert "Retry" in card
+    pulse = (ROOT / "web/gp-app/src/components/desk/MarketPulse.tsx").read_text()
+    assert "apiRetry" in pulse
+    assert 'WEB_BUILD_VERSION = "ui901-20261225-desk-notes-retry"' in server
+    assert "def _desk_notes_read_direct" in server

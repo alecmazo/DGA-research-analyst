@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   api,
+  apiRetry,
   type Quote,
   type MarketPulseResponse,
   type PulseHeadline,
@@ -185,7 +186,7 @@ export function MarketPulse({
         const q =
           `/api/market/pulse?limit=6&tickers=${encodeURIComponent(tickers.join(','))}` +
           (force ? '&force=true' : '')
-        const d = await api<PulseResp>(q)
+        const d = await apiRetry<PulseResp>(q)
         setData(d)
         setErr(null)
         if (force) setExtra({})

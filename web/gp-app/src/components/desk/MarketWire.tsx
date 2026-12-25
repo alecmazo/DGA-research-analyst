@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api } from '@/lib/api'
+import { apiRetry } from '@/lib/api'
 import { delayAfterWatchlist } from '@/lib/deskBoot'
 import { Button } from '@/components/ui/Button'
 import styles from './deskWidgets.module.css'
@@ -40,7 +40,7 @@ export function MarketWire({ bare = false }: { bare?: boolean }) {
     setErr(null)
     try {
       const q = force ? '&refresh=1' : ''
-      const d = await api<WireResp>(`/api/v2/news/market-wire?limit=14${q}`)
+      const d = await apiRetry<WireResp>(`/api/v2/news/market-wire?limit=14${q}`)
       setData(d)
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Wire unavailable')

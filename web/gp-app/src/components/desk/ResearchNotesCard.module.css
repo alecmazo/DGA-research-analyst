@@ -80,6 +80,17 @@
   color: var(--danger-700, #b91c1c);
 }
 
+.retry {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 800;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .overlay {
   position: fixed;
   inset: 0;
