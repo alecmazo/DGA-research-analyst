@@ -26,7 +26,6 @@ import { requestQuoteRefresh, subscribeQuoteRefresh } from '@/lib/quoteRefresh'
 import { kickIndexDrawdownRefresh } from '@/lib/indexDrawdowns'
 import {
   delayAfterWatchlist,
-  isFirstDeskLoadToday,
   markDeskBooted,
   notifyWatchlistSettled,
 } from '@/lib/deskBoot'
@@ -259,11 +258,24 @@ export function DeskPage() {
 
   const loadWatchlist = useCallback(async () => {
     const ac = new AbortController()
-    // First open of the day has a cold quote book. Give it the worker
-    // before the 10s limit that leaves last week's list on screen.
-    const limit = isFirstDeskLoadToday() ? 20_000 : 10_000
+    // The full quote book can take longer than the old 10s limit. Paint the
+    // store list first so Last is on screen, then wait for the live refresh.
+    const limit = 20_000
     const timer = window.setTimeout(() => ac.abort(), limit)
     try {
+      try {
+        const lite = await api<WatchlistResponse>('/api/watchlist?lite=1', {
+          signal: ac.signal,
+        })
+        setWl((prev) => {
+          const merged = mergeWlQuotes(prev, lite)
+          writeWlCache(merged)
+          return merged
+        })
+        setLoading(false)
+      } catch (liteErr) {
+        if (liteErr instanceof ApiError && liteErr.status === 401) throw liteErr
+      }
       const w = await api<WatchlistResponse>('/api/watchlist', { signal: ac.signal })
       markDeskBooted()
       setWl((prev) => {

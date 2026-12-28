@@ -4855,6 +4855,25 @@ def _watchlist_fill_ytd(tickers: list[str], quotes: dict, budget_s: float = 2.0)
     except Exception as e:
         print(f"[watchlist] ytd attach failed: {e!s:.160}", flush=True)
         ytd_map = {}
+    # A 57-name book can finish the YTD read just after the wall. The worker
+    # still writes _WL_YTD_CACHE, so stamp whatever already landed.
+    if not ytd_map:
+        now = time.time()
+        salvaged: dict = {}
+        for tk in tickers:
+            sym = (tk or "").strip().upper()
+            hit = _WL_YTD_CACHE.get(sym)
+            if not hit or (now - float(hit[0])) >= _WL_YTD_TTL_S:
+                continue
+            ytd_v = hit[1]
+            if ytd_v is None:
+                continue
+            salvaged[sym] = {
+                "ytd": ytd_v,
+                "status": hit[2] if len(hit) > 2 else "ok",
+                "since": hit[3] if len(hit) > 3 else None,
+            }
+        ytd_map = salvaged
     return _watchlist_apply_ytd(tickers, quotes, ytd_map)
 
 
@@ -5064,6 +5083,39 @@ def watchlist_get(request: Request, fresh: bool = False, lite: bool = False):
         if lite:
             tickers, quotes = _wl_lite_paint(lp_id)
             marks.append(("store", time.time()))
+            # Lite is the phone first paint. A store row older than five days
+            # still has a last price, and a prior-session row is not today's
+            # market. Fill those before the board paints dashes.
+            if tickers:
+                missing = [
+                    tk for tk in tickers
+                    if (quotes.get(tk) or {}).get("price") is None
+                ]
+                if missing and _PSYCOPG2_OK and os.environ.get("DATABASE_URL"):
+                    try:
+                        older = _db_quotes(missing, max_age_s=None) or {}
+                    except Exception as e:
+                        print(f"[watchlist] lite last-close: {e!s:.120}", flush=True)
+                        older = {}
+                    for tk in missing:
+                        q = older.get(tk) or older.get(str(tk).upper()) or {}
+                        if q.get("price") is None:
+                            continue
+                        _watchlist_set_price(
+                            quotes, tk, q.get("price"),
+                            pct=q.get("pct_change"), as_of=q.get("as_of"))
+                live = _us_session_live()
+                stale = [
+                    tk for tk in tickers
+                    if (quotes.get(tk) or {}).get("price") is None
+                    or (
+                        live
+                        and not _quote_from_current_session(
+                            (quotes.get(tk) or {}).get("as_of"))
+                    )
+                ]
+                if stale:
+                    _kick_watchlist_quote_refresh(lp_id, stale)
         else:
             try:
                 _watchlist_migrate_legacy_once()
@@ -5126,7 +5178,7 @@ def watchlist_get(request: Request, fresh: bool = False, lite: bool = False):
 
             if not lite:
                 try:
-                    _watchlist_fill_ytd(tickers, quotes, budget_s=0.45)
+                    _watchlist_fill_ytd(tickers, quotes, budget_s=2.5)
                 except Exception as e:
                     print(f"[watchlist] ytd fill failed: {e!s:.160}", flush=True)
             marks.append(("ytd", time.time()))
@@ -5173,7 +5225,7 @@ def watchlist_get(request: Request, fresh: bool = False, lite: bool = False):
             ]
             if still_blank and _PSYCOPG2_OK and os.environ.get("DATABASE_URL"):
                 try:
-                    older = _db_quotes(still_blank, max_age_s=5 * 86400) or {}
+                    older = _db_quotes(still_blank, max_age_s=None) or {}
                     for tk in still_blank:
                         q = older.get(tk) or {}
                         if q.get("price") is None:
@@ -5183,6 +5235,23 @@ def watchlist_get(request: Request, fresh: bool = False, lite: bool = False):
                             pct=q.get("pct_change"), as_of=q.get("as_of"))
                 except Exception as e:
                     print(f"[watchlist] last-close store failed: {e!s:.120}", flush=True)
+            still_blank = [
+                tk for tk in tickers
+                if (quotes.get(tk) or {}).get("price") is None
+            ]
+            if still_blank:
+                try:
+                    fresh_q = _batch_quotes_fast(still_blank) or {}
+                except Exception as e:
+                    print(f"[watchlist] last quote fill: {e!s:.120}", flush=True)
+                    fresh_q = {}
+                for tk in still_blank:
+                    q = fresh_q.get(tk) or {}
+                    if q.get("price") is None:
+                        continue
+                    _watchlist_set_price(
+                        quotes, tk, q.get("price"),
+                        pct=q.get("pct_change"), as_of=q.get("as_of"))
             marks.append(("last", time.time()))
 
             # Report flags. The phone's Markets home is lite and does not
@@ -5347,6 +5416,47 @@ def _bust_watchlist_paint(lp_id: str) -> None:
     _WL_RESP_CACHE.pop((lp, True), None)
     _WL_RESP_CACHE.pop((lp, False), None)
     _MOBILE_HOME_CACHE.pop(lp, None)
+
+
+_WL_QUOTE_REFRESH_LOCK = threading.Lock()
+_WL_QUOTE_REFRESH_RUNNING: set[str] = set()
+
+
+def _kick_watchlist_quote_refresh(lp_id: str, tickers: list[str]) -> None:
+    """Refresh prior-session watchlist prints without holding the lite paint."""
+    lp = str(lp_id or "")
+    names = [str(tk).strip().upper() for tk in (tickers or []) if tk]
+    if not lp or not names:
+        return
+    with _WL_QUOTE_REFRESH_LOCK:
+        if lp in _WL_QUOTE_REFRESH_RUNNING:
+            return
+        _WL_QUOTE_REFRESH_RUNNING.add(lp)
+
+    def _run(book=lp, stale=names):
+        try:
+            fresh_q = _batch_quotes_fast(stale) or {}
+            if fresh_q:
+                try:
+                    _persist_market_quotes({
+                        tk: {
+                            "price": q.get("price"),
+                            "pct_change": q.get("pct_change"),
+                            "source": q.get("source") or "live",
+                        }
+                        for tk, q in fresh_q.items()
+                        if isinstance(q, dict) and q.get("price") is not None
+                    })
+                except Exception as e:
+                    print(f"[watchlist] lite persist: {e!s:.120}", flush=True)
+            _bust_watchlist_paint(book)
+        except Exception as e:
+            print(f"[watchlist] lite refresh: {e!s:.120}", flush=True)
+        finally:
+            with _WL_QUOTE_REFRESH_LOCK:
+                _WL_QUOTE_REFRESH_RUNNING.discard(book)
+
+    threading.Thread(target=_run, daemon=True, name="wl-quote-refresh").start()
 
 
 @app.post("/api/watchlist")
@@ -9368,7 +9478,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui901-20261225-desk-notes-retry"
+WEB_BUILD_VERSION = "ui902-20261228-watchlist-quotes"
 
 
 @app.get("/api/build")
