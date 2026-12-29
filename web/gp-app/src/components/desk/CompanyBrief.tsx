@@ -280,7 +280,14 @@ export function CompanyBrief({ ticker, name = '', facts = [], variant = 'dock', 
             </button>
           )}
           {onClose && (
-            <button type="button" className={styles.textBtn} onClick={onClose}>
+            <button
+              type="button"
+              className={styles.textBtn}
+              onClick={(e) => {
+                e.stopPropagation()
+                onClose()
+              }}
+            >
               Close
             </button>
           )}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Button } from '@/components/ui/Button'
 import { AnalyzeCard } from '@/components/desk/AnalyzeCard'
 import { AnalystCard } from '@/components/desk/AnalystCard'
@@ -249,6 +250,9 @@ export function DeskPage() {
   const [earningsTk, setEarningsTk] = useState<string | null>(null)
   const [peekTk, setPeekTk] = useState<string | null>(null)
   const [briefTk, setBriefTk] = useState<string | null>(null)
+  const [briefShield, setBriefShield] = useState(false)
+  const briefGuardUntil = useRef(0)
+  const briefShieldTimer = useRef<number | null>(null)
   const [peekFiling, setPeekFiling] = useState<{
     form?: string
     filed?: string
@@ -345,6 +349,32 @@ export function DeskPage() {
       unsub()
     }
   }, [loadWatchlist, loadBrief])
+
+  useEffect(() => {
+    return () => {
+      if (briefShieldTimer.current != null) window.clearTimeout(briefShieldTimer.current)
+    }
+  }, [])
+
+  const openBrief = (tk: string) => {
+    if (Date.now() < briefGuardUntil.current) return
+    setBriefTk(tk)
+  }
+
+  const closeBrief = () => {
+    // The brief sits over the desk. A second click on Close lands on the row
+    // underneath and opens the brief again, so Close looks like it did nothing.
+    briefGuardUntil.current = Date.now() + 600
+    flushSync(() => {
+      setBriefTk(null)
+      setBriefShield(true)
+    })
+    if (briefShieldTimer.current != null) window.clearTimeout(briefShieldTimer.current)
+    briefShieldTimer.current = window.setTimeout(() => {
+      briefShieldTimer.current = null
+      setBriefShield(false)
+    }, 600)
+  }
 
   const rows = useMemo(() => {
     const tickers = wl?.tickers || []
@@ -587,7 +617,7 @@ export function DeskPage() {
                   <tr
                     key={tk}
                     className={`${styles.rowClick} ${earn ? styles.rowEarn : ''} ${briefTk === tk ? styles.rowOn : ''}`}
-                    onClick={() => setBriefTk(tk)}
+                    onClick={() => openBrief(tk)}
                   >
                     <td>
                       <div className={styles.tkCell}>
@@ -701,7 +731,7 @@ export function DeskPage() {
                   <tr
                     key={tk}
                     className={`${styles.rowClick} ${earn ? styles.rowEarn : ''} ${briefTk === tk ? styles.rowOn : ''}`}
-                    onClick={() => setBriefTk(tk)}
+                    onClick={() => openBrief(tk)}
                   >
                     <td>
                       <div className={styles.tkCell}>
@@ -956,9 +986,10 @@ export function DeskPage() {
           variant="overlay"
           ticker={briefTk}
           facts={deskBriefFacts(rows.find((row) => row.tk === briefTk))}
-          onClose={() => setBriefTk(null)}
+          onClose={closeBrief}
         />
       )}
+      {briefShield && <div className={styles.briefShield} data-brief-shield="" aria-hidden />}
       {peekTk && (
         <StockPeek
           key={peekTk}

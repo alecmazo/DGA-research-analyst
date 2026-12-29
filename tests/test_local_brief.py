@@ -46,8 +46,15 @@ def test_brief_opens_on_ideas_financials_and_desk_lists():
     assert "CompanyBrief" in ideas
     assert "setSelected(ticker)" in ideas
     assert ideas.count("setBriefTk") == 0
-    assert desk.count("setBriefTk(tk)") == 2
+    assert desk.count("openBrief(tk)") == 2
+    assert "data-brief-shield" in desk
+    assert "closeBrief" in desk
+    assert "briefGuardUntil" in desk
     assert 'variant="overlay"' in desk
+    brief = _read("web/gp-app/src/components/desk/CompanyBrief.tsx")
+    assert "e.stopPropagation()" in brief
+    css = _read("web/gp-app/src/pages/DeskPage.module.css")
+    assert ".briefShield" in css
     assert "TopMovers onPeek={openPeek}" in desk.replace("\n", " ")
     assert "CompanyBrief" in financials
     assert "onClose={() => setBrief(false)}" in financials
