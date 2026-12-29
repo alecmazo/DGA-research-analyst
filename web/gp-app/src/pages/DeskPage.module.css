@@ -6,6 +6,15 @@
   min-width: 0;
 }
 
+.briefShield {
+  position: fixed;
+  top: calc(var(--topbar-h) + var(--ribbon-h) + 28px);
+  right: 16px;
+  bottom: 78px;
+  width: min(400px, calc(100vw - 24px));
+  z-index: 46;
+}
+
 .fillCol {
   display: flex;
   flex-direction: column;
