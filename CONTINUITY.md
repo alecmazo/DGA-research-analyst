@@ -478,6 +478,7 @@ same repo is worked on the Mac mini at home, a laptop, and Railway deploys.
 | **Research notes** | **`ui899-20261225-research-notes`** | The Desk has a Research notes card. The Finance Manager Bot can post reports there, separate from the Morning note. A note opens in a roomy view, with styled HTML in a sandboxed frame or markdown tables. |
 | **Research note share** | **`ui900-20261225-research-note-share`** | A graphic research note on the Desk can be printed and emailed. Print opens the graphic page. Email sends the PDF and the graphic HTML. |
 | **Desk notes retry** | **`ui901-20261225-desk-notes-retry`** | Research notes and Headlines retry a dropped Desk fetch. A failed notes read no longer looks like an empty card. |
+| **Watchlist quotes** | **`ui902-20261228-watchlist-quotes`** | Desk watchlist paints the store list first and waits up to 20s for the live refresh. YTD waits long enough for the full book, and the phone refreshes a prior-session last so Day % is today's move. |
 | **Railway Pro** | (hosting, no build bump) | Workspace is Pro as of 2026-10-22, upgraded from Hobby. Single-process start and malloc trim stay. |
 | **Mobile Markets news** | phone OTA `mobile-ui32-markets-news-20261015` (no WEB_BUILD_VERSION bump) | Earnings and Market Wire moved from Research to Markets. Daily Brief removed from Markets. Market Pulse is GET /api/market/pulse (Yahoo/Google RSS, no LLM), ranked by |day %|. Desktop unchanged. |
 | **Mobile podcasts** | phone OTA `mobile-ui33-podcast-shows-20261026` (no WEB_BUILD_VERSION bump) | The phone player has DGA HiTech and Systems Over Goals Daily. Each episode plays its own file. Daily rows show the episode title. |
@@ -688,4 +689,4 @@ On This Mac, the card under Compare builds a ten-name book from saved local note
 - UI: Saved Reports `vN` / Δ pills; report modal delta banner + thesis timeline; Financials Value Rank spark from `ticker_metric_snapshots`.
 - APIs: `GET /api/report/{ticker}/history`, `GET /api/report/{ticker}/version/{id}`.
 
-*Last updated: 2026-12-25 · Agent: Cursor · Built: `ui901-20261225-desk-notes-retry` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui902-YYYYMMDD-slug`*
+*Last updated: 2026-12-28 · Agent: Cursor · Built: `ui902-20261228-watchlist-quotes` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui903-YYYYMMDD-slug`*
