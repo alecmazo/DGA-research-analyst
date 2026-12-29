@@ -45,6 +45,9 @@ def test_desk_seats_owned_under_the_watchlist():
     assert "title: 'Owned Companies'" in desk
     assert "trackingRows" in desk
     assert "owned_tickers" in desk
+    assert "clickOwnedSort('ytd')" in desk
+    assert "ownedSort === 'ytd'" in desk
+    assert "sortDeskRows" in desk
     mobile = (ROOT / "mobile/src/screens/WatchlistBoardScreen.js").read_text(
         encoding="utf-8"
     )

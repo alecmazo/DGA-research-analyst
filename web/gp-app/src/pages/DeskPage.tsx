@@ -99,6 +99,26 @@ function cmpNum(a: number | null, b: number | null, dir: SortDir): number {
   return dir === 'desc' ? -d : d
 }
 
+type DeskSortRow = {
+  tk: string
+  ytd: number | null
+  last: number | null
+  abs: number
+}
+
+function sortDeskRows<T extends DeskSortRow>(rows: T[], col: WlSort, dir: SortDir): T[] {
+  return [...rows].sort((a, b) => {
+    if (col === 'ticker') {
+      const d = String(a.tk).localeCompare(String(b.tk))
+      return dir === 'desc' ? -d : d
+    }
+    if (col === 'ytd') return cmpNum(a.ytd, b.ytd, dir)
+    if (col === 'last') return cmpNum(a.last, b.last, dir)
+    // Day % default: |move| so the biggest print stays on top.
+    return cmpNum(a.abs, b.abs, dir)
+  })
+}
+
 const WL_CACHE_KEY = 'dga.desk.wl.v2'
 
 function readWlCache(): WatchlistResponse | null {
@@ -259,6 +279,8 @@ export function DeskPage() {
   } | null>(null)
   const [wlSort, setWlSort] = useState<WlSort>('day')
   const [wlDir, setWlDir] = useState<SortDir>('desc')
+  const [ownedSort, setOwnedSort] = useState<WlSort>('day')
+  const [ownedDir, setOwnedDir] = useState<SortDir>('desc')
 
   const loadWatchlist = useCallback(async () => {
     const ac = new AbortController()
@@ -415,17 +437,7 @@ export function DeskPage() {
           abs: pct == null ? -1 : Math.abs(pct),
         }
       })
-      .sort((a, b) => {
-        if (wlSort === 'ticker') {
-          const d = String(a.tk).localeCompare(String(b.tk))
-          return wlDir === 'desc' ? -d : d
-        }
-        if (wlSort === 'ytd') return cmpNum(a.ytd, b.ytd, wlDir)
-        if (wlSort === 'last') return cmpNum(a.last, b.last, wlDir)
-        // Day % default: |move| so the biggest print stays on top.
-        return cmpNum(a.abs, b.abs, wlDir)
-      })
-  }, [wl, wlSort, wlDir])
+  }, [wl])
 
   const ownedSet = useMemo(() => {
     const s = new Set<string>()
@@ -437,12 +449,20 @@ export function DeskPage() {
   }, [wl?.owned_tickers])
 
   const trackingRows = useMemo(
-    () => rows.filter((r) => !ownedSet.has(String(r.tk).toUpperCase())),
-    [rows, ownedSet],
+    () => sortDeskRows(
+      rows.filter((r) => !ownedSet.has(String(r.tk).toUpperCase())),
+      wlSort,
+      wlDir,
+    ),
+    [rows, ownedSet, wlSort, wlDir],
   )
   const ownedRows = useMemo(
-    () => rows.filter((r) => ownedSet.has(String(r.tk).toUpperCase())),
-    [rows, ownedSet],
+    () => sortDeskRows(
+      rows.filter((r) => ownedSet.has(String(r.tk).toUpperCase())),
+      ownedSort,
+      ownedDir,
+    ),
+    [rows, ownedSet, ownedSort, ownedDir],
   )
 
   const clickWlSort = (col: WlSort) => {
@@ -452,6 +472,15 @@ export function DeskPage() {
     }
     setWlSort(col)
     setWlDir(col === 'ticker' ? 'asc' : 'desc')
+  }
+
+  const clickOwnedSort = (col: WlSort) => {
+    if (ownedSort === col) {
+      setOwnedDir((d) => (d === 'desc' ? 'asc' : 'desc'))
+      return
+    }
+    setOwnedSort(col)
+    setOwnedDir(col === 'ticker' ? 'asc' : 'desc')
   }
 
   const addTicker = async () => {
@@ -724,10 +753,56 @@ export function DeskPage() {
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <th>Ticker</th>
-                  <th className={`tabular ${styles.colLast}`}>Last</th>
-                  <th className={`tabular ${styles.colDay}`}>Day %</th>
-                  <th className={`tabular ${styles.colYtd}`}>YTD</th>
+                  <th>
+                    <button
+                      type="button"
+                      className={`${styles.thSort} ${ownedSort === 'ticker' ? styles.thSortOn : ''}`}
+                      onClick={() => clickOwnedSort('ticker')}
+                    >
+                      Ticker
+                      {ownedSort === 'ticker' && (
+                        <span className={styles.sortMark}>{ownedDir === 'desc' ? '▼' : '▲'}</span>
+                      )}
+                    </button>
+                  </th>
+                  <th className={`tabular ${styles.colLast}`}>
+                    <button
+                      type="button"
+                      className={`${styles.thSort} ${ownedSort === 'last' ? styles.thSortOn : ''}`}
+                      onClick={() => clickOwnedSort('last')}
+                    >
+                      Last
+                      {ownedSort === 'last' && (
+                        <span className={styles.sortMark}>{ownedDir === 'desc' ? '▼' : '▲'}</span>
+                      )}
+                    </button>
+                  </th>
+                  <th className={`tabular ${styles.colDay}`}>
+                    <button
+                      type="button"
+                      className={`${styles.thSort} ${ownedSort === 'day' ? styles.thSortOn : ''}`}
+                      title="Biggest |day %| first — click to reverse"
+                      onClick={() => clickOwnedSort('day')}
+                    >
+                      Day %
+                      {ownedSort === 'day' && (
+                        <span className={styles.sortMark}>{ownedDir === 'desc' ? '▼' : '▲'}</span>
+                      )}
+                    </button>
+                  </th>
+                  <th className={`tabular ${styles.colYtd}`}>
+                    <button
+                      type="button"
+                      className={`${styles.thSort} ${ownedSort === 'ytd' ? styles.thSortOn : ''}`}
+                      title="Calendar year-to-date return — click for largest first"
+                      onClick={() => clickOwnedSort('ytd')}
+                    >
+                      YTD
+                      {ownedSort === 'ytd' && (
+                        <span className={styles.sortMark}>{ownedDir === 'desc' ? '▼' : '▲'}</span>
+                      )}
+                    </button>
+                  </th>
                   <th />
                 </tr>
               </thead>
