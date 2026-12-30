@@ -33,5 +33,5 @@ def test_research_notes_card_can_print_and_email_graphic_notes():
     assert "Retry" in card
     pulse = (ROOT / "web/gp-app/src/components/desk/MarketPulse.tsx").read_text()
     assert "apiRetry" in pulse
-    assert 'WEB_BUILD_VERSION = "ui904-20261229-quotes-and-close"' in server
+    assert 'WEB_BUILD_VERSION = "ui905-20261229-snapshot-street"' in server
     assert "def _desk_notes_read_direct" in server

@@ -62,6 +62,28 @@ export type StockInfo = {
     filed?: string
     url?: string
   }
+  history?: Array<{ d?: string; c?: number | null }>
+  sparkline?: Array<{ d?: string; c?: number | null }>
+  street?: {
+    consensus?: string | null
+    ratings?: number | null
+    buy?: number | null
+    hold?: number | null
+    sell?: number | null
+    target_high?: number | null
+    target_mean?: number | null
+    target_low?: number | null
+    target_analysts?: number | null
+    last?: number | null
+    actions?: Array<{
+      firm?: string
+      grade?: string
+      action?: string
+      target?: number | null
+      prior_target?: number | null
+      date?: string
+    }>
+  }
 }
 
 export type SnapshotFiling = {
@@ -127,6 +149,384 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
     <section className={styles.section}>
       <h4 className={styles.secTitle}>{title}</h4>
       <div className={styles.rows}>{children}</div>
+    </section>
+  )
+}
+
+function num(v: number | null | undefined): number | null {
+  if (v == null || Number.isNaN(Number(v))) return null
+  return Number(v)
+}
+
+function monthLabel(iso: string | undefined): string {
+  if (!iso) return ''
+  const d = new Date(`${iso.slice(0, 10)}T00:00:00`)
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 7)
+  return d.toLocaleString('en-US', { month: 'short', year: 'numeric' })
+}
+
+function shortDate(iso: string | undefined): string {
+  if (!iso) return ''
+  const [y, m, d] = iso.slice(0, 10).split('-')
+  if (!y || !m || !d) return iso
+  return `${m}/${d}/${y.slice(-2)}`
+}
+
+function RatingsDonut({
+  consensus,
+  ratings,
+  buy,
+  hold,
+  sell,
+}: {
+  consensus: string
+  ratings: number
+  buy: number
+  hold: number
+  sell: number
+}) {
+  const total = Math.max(ratings, buy + hold + sell, 1)
+  const r = 42
+  const c = 2 * Math.PI * r
+  const segs = [
+    { n: buy, color: '#1aa6ad' },
+    { n: hold, color: '#c5c9d1' },
+    { n: sell, color: '#9b2d6a' },
+  ]
+  let offset = 0
+  return (
+    <div className={styles.donutWrap}>
+      <svg className={styles.donut} viewBox="0 0 120 120" aria-hidden>
+        <circle cx="60" cy="60" r={r} fill="none" stroke="#e6eaf0" strokeWidth="12" />
+        {segs.map((seg) => {
+          if (!seg.n) return null
+          const len = (seg.n / total) * c
+          const dash = `${len} ${c - len}`
+          const el = (
+            <circle
+              key={seg.color}
+              cx="60"
+              cy="60"
+              r={r}
+              fill="none"
+              stroke={seg.color}
+              strokeWidth="12"
+              strokeDasharray={dash}
+              strokeDashoffset={-offset}
+              transform="rotate(-90 60 60)"
+            />
+          )
+          offset += len
+          return el
+        })}
+        <text x="60" y="56" textAnchor="middle" className={styles.donutWord}>
+          {consensus || '—'}
+        </text>
+        <text x="60" y="74" textAnchor="middle" className={styles.donutCount}>
+          {ratings}
+        </text>
+        <text x="60" y="86" textAnchor="middle" className={styles.donutCap}>
+          Ratings
+        </text>
+      </svg>
+      <div className={styles.legend}>
+        <span>
+          <i style={{ background: '#1aa6ad' }} />
+          {buy} Buy
+        </span>
+        <span>
+          <i style={{ background: '#c5c9d1' }} />
+          {hold} Hold
+        </span>
+        <span>
+          <i style={{ background: '#9b2d6a' }} />
+          {sell} Sell
+        </span>
+      </div>
+    </div>
+  )
+}
+
+function ForecastChart({
+  history,
+  last,
+  high,
+  mean,
+  low,
+}: {
+  history: Array<{ d?: string; c?: number | null }>
+  last: number | null
+  high: number | null
+  mean: number | null
+  low: number | null
+}) {
+  const pts = history
+    .map((p) => ({ d: p.d || '', c: num(p.c) }))
+    .filter((p): p is { d: string; c: number } => p.c != null && p.c > 0)
+  if (last != null && last > 0) {
+    const lastPt = pts[pts.length - 1]
+    if (!lastPt) {
+      pts.push({ d: '', c: last })
+    } else {
+      pts[pts.length - 1] = { ...lastPt, c: last }
+    }
+  }
+  if (pts.length < 2 && high == null && mean == null && low == null) return null
+
+  const w = 520
+  const h = 188
+  const padL = 36
+  const padR = 58
+  const padT = 22
+  const padB = 28
+  const plotW = w - padL - padR
+  const plotH = h - padT - padB
+  const split = padL + plotW * 0.62
+  const values = [
+    ...pts.map((p) => p.c),
+    high,
+    mean,
+    low,
+    last,
+  ].filter((v): v is number => v != null && v > 0)
+  const rawMin = Math.min(...values)
+  const rawMax = Math.max(...values)
+  const pad = Math.max((rawMax - rawMin) * 0.12, rawMax * 0.04, 0.4)
+  const yMin = Math.max(0, rawMin - pad)
+  const yMax = rawMax + pad
+  const ySpan = yMax - yMin || 1
+  const xPast = (i: number) =>
+    padL + (pts.length <= 1 ? 0 : (i / (pts.length - 1)) * (split - padL))
+  const yAt = (v: number) => padT + ((yMax - v) / ySpan) * plotH
+  const line = pts.map((p, i) => `${xPast(i).toFixed(1)},${yAt(p.c).toFixed(1)}`).join(' ')
+  const nowX = pts.length ? xPast(pts.length - 1) : split
+  const nowY = last != null ? yAt(last) : pts.length ? yAt(pts[pts.length - 1].c) : padT + plotH / 2
+  const endX = padL + plotW
+  const ticks = [yMax, (yMax + yMin) / 2, yMin]
+  const first = pts[0]?.d
+  const mid = pts[Math.floor(pts.length / 2)]?.d
+  const nowLabel = pts[pts.length - 1]?.d
+
+  const forecast = (
+    value: number | null,
+    color: string,
+    label: string,
+  ) => {
+    if (value == null) return null
+    const y = yAt(value)
+    return (
+      <g key={label}>
+        <line
+          x1={nowX}
+          y1={nowY}
+          x2={endX}
+          y2={y}
+          stroke={color}
+          strokeWidth="1.6"
+          strokeDasharray="4 3"
+        />
+        <text x={endX + 4} y={y + 3} className={styles.chartEnd} fill={color}>
+          {label} {fmtPx(value)}
+        </text>
+      </g>
+    )
+  }
+
+  return (
+    <svg className={styles.forecast} viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Past 12 months and 12 month forecast">
+      <text x={padL} y="14" className={styles.chartHead}>
+        Past 12 Months
+      </text>
+      <text x={split + 8} y="14" className={styles.chartHead}>
+        12 Month Forecast
+      </text>
+      {ticks.map((t) => (
+        <g key={t}>
+          <line
+            x1={padL}
+            x2={endX}
+            y1={yAt(t)}
+            y2={yAt(t)}
+            stroke="#e6eaf0"
+            strokeWidth="1"
+          />
+          <text x={padL - 4} y={yAt(t) + 3} textAnchor="end" className={styles.chartTick}>
+            {fmtPx(t, t >= 20 ? 0 : 2)}
+          </text>
+        </g>
+      ))}
+      <line x1={split} x2={split} y1={padT} y2={padT + plotH} stroke="#d5dbe3" strokeDasharray="3 3" />
+      {line && (
+        <polyline
+          points={line}
+          fill="none"
+          stroke="#3b6ea5"
+          strokeWidth="2"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+      )}
+      {pts.map((p, i) => (
+        <circle key={`${p.d}-${i}`} cx={xPast(i)} cy={yAt(p.c)} r="2.4" fill="#3b6ea5" />
+      ))}
+      <circle cx={nowX} cy={nowY} r="3.4" fill="#0a1628" />
+      {forecast(high, '#1aa6ad', 'High')}
+      {forecast(mean, '#8b93a1', 'Average')}
+      {forecast(low, '#9b2d6a', 'Low')}
+      {first && (
+        <text x={padL} y={h - 8} className={styles.chartTick}>
+          {monthLabel(first)}
+        </text>
+      )}
+      {mid && (
+        <text x={(padL + split) / 2} y={h - 8} textAnchor="middle" className={styles.chartTick}>
+          {monthLabel(mid)}
+        </text>
+      )}
+      {nowLabel && (
+        <text x={split} y={h - 8} textAnchor="middle" className={styles.chartTick}>
+          {monthLabel(nowLabel)}
+        </text>
+      )}
+      <text x={endX} y={h - 8} textAnchor="end" className={styles.chartTick}>
+        {nowLabel
+          ? monthLabel(
+              `${Number(nowLabel.slice(0, 4)) + 1}${nowLabel.slice(4)}`,
+            )
+          : ''}
+      </text>
+    </svg>
+  )
+}
+
+function StreetDashboard({
+  name,
+  street,
+  history,
+  last,
+}: {
+  name: string
+  street: NonNullable<StockInfo['street']>
+  history: Array<{ d?: string; c?: number | null }>
+  last: number | null
+}) {
+  const buy = street.buy || 0
+  const hold = street.hold || 0
+  const sell = street.sell || 0
+  const ratings = street.ratings || buy + hold + sell
+  const high = num(street.target_high)
+  const mean = num(street.target_mean)
+  const low = num(street.target_low)
+  const px = last ?? num(street.last)
+  const analysts = street.target_analysts || ratings
+  const upside =
+    mean != null && px != null && px > 0 ? ((mean / px) - 1) * 100 : null
+  const hasRatings = ratings > 0
+  const hasTargets = high != null || mean != null || low != null
+  if (!hasRatings && !hasTargets && history.length < 2) return null
+  const move =
+    upside == null
+      ? ''
+      : upside < 0
+        ? `a ${Math.abs(upside).toFixed(2)}% change from the last price of ${fmtPx(px)}`
+        : `a ${upside.toFixed(2)}% change from the last price of ${fmtPx(px)}`
+
+  return (
+    <section className={styles.street} aria-label="Analyst ratings and 12 month forecast">
+      <div className={styles.streetGrid}>
+        <div className={styles.streetRatings}>
+          <h4 className={styles.streetTitle}>Analyst Ratings</h4>
+          {hasRatings ? (
+            <RatingsDonut
+              consensus={street.consensus || 'Hold'}
+              ratings={ratings}
+              buy={buy}
+              hold={hold}
+              sell={sell}
+            />
+          ) : (
+            <p className={styles.streetNote}>No Street rating counts for this name.</p>
+          )}
+          {hasRatings && (
+            <p className={styles.streetNote}>
+              Based on {ratings} analyst rating{ratings === 1 ? '' : 's'} for {name}.
+            </p>
+          )}
+        </div>
+        <div className={styles.streetForecast}>
+          <h4 className={styles.streetTitle}>Stock 12 Month Forecast</h4>
+          {hasTargets && (
+            <p className={styles.forecastLead}>
+              {mean != null && (
+                <span className={styles.forecastAvg}>{fmtPx(mean)}</span>
+              )}
+              <span>
+                {analysts
+                  ? `Based on ${analysts} Wall Street analyst${analysts === 1 ? '' : 's'} offering 12 month price targets for ${name}.`
+                  : `12 month price targets for ${name}.`}
+                {mean != null ? ` The average price target is ${fmtPx(mean)}` : ''}
+                {high != null ? ` with a high forecast of ${fmtPx(high)}` : ''}
+                {low != null ? ` and a low forecast of ${fmtPx(low)}` : ''}
+                {move ? `. The average price target represents ${move}` : '.'}
+              </span>
+            </p>
+          )}
+          {upside != null && (
+            <p className={`${styles.forecastMove} ${toneClass(upside)}`}>
+              {upside < 0 ? '▼' : '▲'} ({fmtPct(upside)} {upside < 0 ? 'Downside' : 'Upside'})
+            </p>
+          )}
+          <ForecastChart history={history} last={px} high={high} mean={mean} low={low} />
+        </div>
+      </div>
+      {hasTargets && (
+        <div className={styles.targetRow}>
+          <div>
+            <span>Highest Price Target</span>
+            <strong className={styles.tgtHigh}>{high != null ? fmtPx(high) : '—'}</strong>
+          </div>
+          <div>
+            <span>Average Price Target</span>
+            <strong>{mean != null ? fmtPx(mean) : '—'}</strong>
+          </div>
+          <div>
+            <span>Lowest Price Target</span>
+            <strong className={styles.tgtLow}>{low != null ? fmtPx(low) : '—'}</strong>
+          </div>
+        </div>
+      )}
+      {!!street.actions?.length && (
+        <div className={styles.actionWrap}>
+          <table className={styles.actionTable}>
+            <thead>
+              <tr>
+                <th>Firm</th>
+                <th>Rating</th>
+                <th>Price Target</th>
+                <th>Action</th>
+                <th>Date</th>
+              </tr>
+            </thead>
+            <tbody>
+              {street.actions.slice(0, 6).map((row, i) => (
+                <tr key={`${row.firm}-${row.date}-${i}`}>
+                  <td>{row.firm}</td>
+                  <td>{row.grade || '—'}</td>
+                  <td>
+                    {row.prior_target != null && row.prior_target > 0 && row.target != null && row.target > 0 && row.prior_target !== row.target
+                      ? `${fmtPx(row.prior_target)} → ${fmtPx(row.target)}`
+                      : row.target != null && row.target > 0
+                        ? fmtPx(row.target)
+                        : '—'}
+                  </td>
+                  <td>{row.action || '—'}</td>
+                  <td>{shortDate(row.date)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </section>
   )
 }
@@ -238,6 +638,8 @@ export function StockPeek({
   const sr = data?.saved_report
   const pct = q.pct_change
   const fy = fin.fy ? `FY${String(fin.fy).slice(-2)}` : 'Operations'
+  const history = (data?.history && data.history.length ? data.history : data?.sparkline) || []
+  const street = data?.street
 
   const addWatchlist = async () => {
     setWlBusy(true)
@@ -306,6 +708,14 @@ export function StockPeek({
           {err && !loading && <div className={styles.error}>Could not load {tk}: {err}</div>}
           {!loading && !err && data && (
             <>
+              {street && (
+                <StreetDashboard
+                  name={name}
+                  street={street}
+                  history={history}
+                  last={q.price ?? null}
+                />
+              )}
               <RangeBar low={w.low} high={w.high} last={q.price} />
               {w.off_high_pct != null && (
                 <p className={styles.rangeNote}>

@@ -9478,7 +9478,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui904-20261229-quotes-and-close"
+WEB_BUILD_VERSION = "ui905-20261229-snapshot-street"
 
 
 @app.get("/api/build")
@@ -13652,6 +13652,44 @@ _REPORTS_LIST_LOCK = threading.Lock()
 _REPORTS_LIST_FORCE = threading.local()
 
 
+def _attach_stock_street(out: dict, tk: str, alias: str) -> None:
+    """Street ratings and 12-month targets for the click snapshot. Fail-open."""
+    try:
+        import market_data as _md
+        try:
+            rows = _md.yahoo_history(alias or tk, "1y") or []
+            hist = _md.monthly_closes(rows)
+            if hist:
+                out["history"] = hist
+        except Exception as e:
+            print(f"[stock-info] history {tk}: {e!s:.120}", flush=True)
+        street = dict(_md.yahoo_street_dashboard(alias or tk) or {})
+        mean = street.get("target_mean")
+        if mean is None:
+            stored = (out.get("meta") or {}).get("analyst_target")
+            try:
+                if stored is not None:
+                    street["target_mean"] = float(stored)
+                    street.setdefault("source", "store")
+            except (TypeError, ValueError):
+                pass
+        has = bool(
+            street.get("ratings")
+            or street.get("target_high") is not None
+            or street.get("target_mean") is not None
+            or street.get("target_low") is not None
+            or street.get("actions")
+        )
+        if not has:
+            return
+        px = (out.get("quote") or {}).get("price")
+        if px is not None:
+            street["last"] = px
+        out["street"] = street
+    except Exception as e:
+        print(f"[stock-info] street {tk}: {e!s:.120}", flush=True)
+
+
 @app.get("/api/stock-info/{ticker}")
 def get_stock_info(ticker: str):
     """FREE (zero-LLM) one-stop stock snapshot for the positions expander /
@@ -13706,6 +13744,7 @@ def get_stock_info(ticker: str):
         # Still return live quote even without DB
         if "saved_report" not in out:
             out["saved_report"] = {"exists": False}
+        _attach_stock_street(out, tk, alias)
         out["free"] = True
         out["token_cost"] = 0
         if out.get("quote"):
@@ -13780,6 +13819,13 @@ def get_stock_info(ticker: str):
                 step = max(1, len(bars) // 52)
                 out["sparkline"] = [{"d": d.isoformat(), "c": round(c, 2)}
                                     for d, c in bars[::step]][-60:]
+                try:
+                    import market_data as _md_hist
+                    out["history"] = _md_hist.monthly_closes(bars)
+                except Exception:
+                    out["history"] = [
+                        {"d": d.isoformat(), "c": round(c, 2)} for d, c in bars[-13:]
+                    ]
             # Latest fiscal-year fundamentals (+ derived ratios).
             cur.execute("""
                 SELECT fy, period_end, revenue, net_income, ebitda, diluted_eps,
@@ -13963,6 +14009,7 @@ def get_stock_info(ticker: str):
             }
     except Exception as e:
         print(f"[stock-info] filing {tk}: {e!s:.120}", flush=True)
+    _attach_stock_street(out, tk, alias)
     out["free"] = True
     out["token_cost"] = 0
     _STOCK_INFO_CACHE[tk] = (time.time(), out)

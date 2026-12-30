@@ -4089,3 +4089,220 @@ def build_earnings_notes(
         "headlines": headlines[:3],
         "source": "free · yahoo/nasdaq · no LLM",
     }
+
+
+_STREET_CACHE: dict[str, tuple[float, dict]] = {}
+_YAHOO_CRUMB: dict = {"ts": 0.0, "crumb": "", "session": None}
+
+
+def _yahoo_num(val):
+    if isinstance(val, dict):
+        val = val.get("raw")
+    try:
+        if val is None or val == "":
+            return None
+        n = float(val)
+    except (TypeError, ValueError):
+        return None
+    if n != n:  # NaN
+        return None
+    return n
+
+
+def _yahoo_int(val) -> int:
+    n = _yahoo_num(val)
+    if n is None:
+        return 0
+    try:
+        return max(0, int(n))
+    except (TypeError, ValueError):
+        return 0
+
+
+def street_from_quote_summary(result: dict | None) -> dict:
+    """Map a Yahoo quoteSummary result to the snapshot Street graphic. No network."""
+    if not isinstance(result, dict):
+        return {}
+    fd = result.get("financialData") or {}
+    trend = ((result.get("recommendationTrend") or {}).get("trend")) or []
+    if not isinstance(trend, list):
+        trend = []
+    current = next((t for t in trend if isinstance(t, dict) and t.get("period") == "0m"), None)
+    if current is None:
+        current = next((t for t in trend if isinstance(t, dict)), {}) or {}
+    buy = _yahoo_int(current.get("strongBuy")) + _yahoo_int(current.get("buy"))
+    hold = _yahoo_int(current.get("hold"))
+    sell = _yahoo_int(current.get("sell")) + _yahoo_int(current.get("strongSell"))
+    ratings = buy + hold + sell
+    key = str(fd.get("recommendationKey") or "").strip().lower()
+    consensus = ""
+    if ratings:
+        top = max((buy, "Buy"), (hold, "Hold"), (sell, "Sell"), key=lambda x: x[0])
+        consensus = top[1] if top[0] else ""
+    if not consensus:
+        consensus = {
+            "strong_buy": "Buy",
+            "buy": "Buy",
+            "hold": "Hold",
+            "sell": "Sell",
+            "strong_sell": "Sell",
+            "underperform": "Sell",
+        }.get(key, "")
+    actions = []
+    hist = ((result.get("upgradeDowngradeHistory") or {}).get("history")) or []
+    if isinstance(hist, list):
+        rows = [h for h in hist if isinstance(h, dict)]
+        rows.sort(key=lambda h: _yahoo_num(h.get("epochGradeDate")) or 0, reverse=True)
+        for h in rows[:8]:
+            epoch = _yahoo_num(h.get("epochGradeDate"))
+            date = ""
+            if epoch:
+                try:
+                    import datetime as _dt
+                    date = _dt.datetime.fromtimestamp(epoch, _dt.timezone.utc).strftime("%Y-%m-%d")
+                except (OverflowError, OSError, ValueError):
+                    date = ""
+            action = str(h.get("action") or "").strip().lower()
+            target = _yahoo_num(h.get("currentPriceTarget"))
+            prior = _yahoo_num(h.get("priorPriceTarget"))
+            actions.append({
+                "firm": str(h.get("firm") or "").strip(),
+                "grade": str(h.get("toGrade") or "").strip(),
+                "from_grade": str(h.get("fromGrade") or "").strip(),
+                "action": {
+                    "up": "Upgraded",
+                    "down": "Downgraded",
+                    "init": "Initiated",
+                    "reit": "Reiterated",
+                    "main": "Reiterated",
+                }.get(action, action.title() if action else ""),
+                "target": target if target and target > 0 else None,
+                "prior_target": prior if prior and prior > 0 else None,
+                "date": date,
+            })
+    out = {
+        "consensus": consensus,
+        "recommendation_key": key,
+        "ratings": ratings,
+        "buy": buy,
+        "hold": hold,
+        "sell": sell,
+        "target_high": _yahoo_num(fd.get("targetHighPrice")),
+        "target_mean": _yahoo_num(fd.get("targetMeanPrice")),
+        "target_low": _yahoo_num(fd.get("targetLowPrice")),
+        "target_analysts": _yahoo_int(fd.get("numberOfAnalystOpinions")) or None,
+        "actions": [a for a in actions if a.get("firm")],
+        "source": "yahoo",
+    }
+    if not (
+        out["ratings"]
+        or out["target_high"] is not None
+        or out["target_mean"] is not None
+        or out["target_low"] is not None
+        or out["actions"]
+    ):
+        return {}
+    return out
+
+
+def monthly_closes(bars) -> list[dict]:
+    """Last close of each month. bars is [(date, close)] or [{date/d, close/c}]."""
+    monthly: dict[tuple[int, int], tuple[str, float]] = {}
+    for item in bars or []:
+        d = None
+        c = None
+        if isinstance(item, (tuple, list)) and len(item) >= 2:
+            d, c = item[0], item[1]
+        elif isinstance(item, dict):
+            d = item.get("d") or item.get("date")
+            c = item.get("c") if item.get("c") is not None else item.get("close")
+        if d is None or c is None:
+            continue
+        try:
+            close = float(c)
+        except (TypeError, ValueError):
+            continue
+        if hasattr(d, "year") and hasattr(d, "month"):
+            key = (int(d.year), int(d.month))
+            iso = d.isoformat() if hasattr(d, "isoformat") else str(d)[:10]
+        else:
+            iso = str(d)[:10]
+            try:
+                y, m, _ = iso.split("-")
+                key = (int(y), int(m))
+            except ValueError:
+                continue
+        monthly[key] = (iso, close)
+    keys = sorted(monthly)
+    return [{"d": monthly[k][0], "c": round(monthly[k][1], 2)} for k in keys][-13:]
+
+
+def _yahoo_crumb_session():
+    """Cookie + crumb for Yahoo quoteSummary. Cached ~25 min. Fail-open."""
+    import time as _time
+    now = _time.time()
+    sess = _YAHOO_CRUMB.get("session")
+    crumb = str(_YAHOO_CRUMB.get("crumb") or "")
+    if sess is not None and crumb and now - float(_YAHOO_CRUMB.get("ts") or 0) < 1500:
+        return sess, crumb
+    try:
+        import requests
+        s = requests.Session()
+        s.headers.update({
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+            ),
+            "Accept": "application/json,text/plain,*/*",
+        })
+        s.get("https://fc.yahoo.com", timeout=2.0, allow_redirects=True)
+        c = s.get("https://query1.finance.yahoo.com/v1/test/getcrumb", timeout=2.0)
+        crumb = (c.text or "").strip()
+        if c.status_code != 200 or not crumb or "<" in crumb or len(crumb) > 80:
+            return None, ""
+        _YAHOO_CRUMB.update({"ts": now, "crumb": crumb, "session": s})
+        return s, crumb
+    except Exception as e:
+        print(f"[market_data] yahoo crumb: {e!s:.100}", flush=True)
+        return None, ""
+
+
+def yahoo_street_dashboard(symbol: str) -> dict:
+    """Analyst ratings, 12-month targets, and recent Street actions. Fail-open."""
+    import time as _time
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return {}
+    hit = _STREET_CACHE.get(sym)
+    if hit and _time.time() - hit[0] < (1800 if hit[1] else 120):
+        return dict(hit[1])
+
+    def _fetch() -> dict:
+        sess, crumb = _yahoo_crumb_session()
+        if not sess or not crumb:
+            return {}
+        r = sess.get(
+            f"https://query2.finance.yahoo.com/v10/finance/quoteSummary/{sym}",
+            params={
+                "modules": "financialData,recommendationTrend,upgradeDowngradeHistory",
+                "crumb": crumb,
+            },
+            timeout=2.4,
+        )
+        if r.status_code == 401:
+            _YAHOO_CRUMB.update({"ts": 0.0, "crumb": "", "session": None})
+            return {}
+        if r.status_code != 200:
+            return {}
+        result = ((r.json() or {}).get("quoteSummary") or {}).get("result") or []
+        if not result:
+            return {}
+        return street_from_quote_summary(result[0] if isinstance(result[0], dict) else {})
+
+    out = _bounded(_fetch, 4.0, {}) or {}
+    if not isinstance(out, dict):
+        out = {}
+    _STREET_CACHE[sym] = (_time.time(), out)
+    if len(_STREET_CACHE) > 400:
+        _STREET_CACHE.pop(next(iter(_STREET_CACHE)), None)
+    return dict(out)
