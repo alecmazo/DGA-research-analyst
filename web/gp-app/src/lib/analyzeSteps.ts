@@ -54,6 +54,7 @@ export function analyzeStepId(raw?: string | null): AnalyzeStepId | null {
     s.includes('llm') ||
     s.includes('deepseek') ||
     s.includes('kimi') ||
+    s.includes('astra') ||
     s.includes('writ')
   ) {
     return 'write'

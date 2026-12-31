@@ -321,8 +321,12 @@ export function ReportPage() {
   if (shownProvider) engines.add(shownProvider)
   const switchGrok = engines.has('grok')
   const switchClaude = engines.has('claude')
+  const switchAstra = engines.has('astra')
+  const switchDeepseek = engines.has('deepseek')
   const switchLocal = !isolated && engines.has('local')
-  const showEngineSwitch = !isolated && switchGrok && switchClaude
+  const showEngineSwitch =
+    !isolated &&
+    [switchGrok, switchClaude, switchAstra, switchDeepseek].filter(Boolean).length > 1
 
   const switchEngine = (pv: string) => {
     if (!ticker || pv === shownProvider) return
@@ -567,6 +571,7 @@ export function ReportPage() {
           )}
           {showEngineSwitch && (
             <div className={styles.engineSwitch} role="tablist" aria-label="Report engine">
+              {switchGrok && (
               <button
                 type="button"
                 role="tab"
@@ -579,6 +584,8 @@ export function ReportPage() {
               >
                 Grok
               </button>
+              )}
+              {switchClaude && (
               <button
                 type="button"
                 role="tab"
@@ -591,6 +598,35 @@ export function ReportPage() {
               >
                 Claude
               </button>
+              )}
+              {switchAstra && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={shownProvider === 'astra'}
+                className={`${styles.engineBtn} ${shownProvider === 'astra' ? styles.engineOn : ''}`}
+                data-p="astra"
+                disabled={loading}
+                onClick={() => switchEngine('astra')}
+                title="Show GPT 6.3 Astra report"
+              >
+                GPT-Astra
+              </button>
+              )}
+              {switchDeepseek && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={shownProvider === 'deepseek'}
+                className={`${styles.engineBtn} ${shownProvider === 'deepseek' ? styles.engineOn : ''}`}
+                data-p="deepseek"
+                disabled={loading}
+                onClick={() => switchEngine('deepseek')}
+                title="Show DeepSeek report"
+              >
+                DeepSeek
+              </button>
+              )}
               {switchLocal && (
                 <button
                   type="button"

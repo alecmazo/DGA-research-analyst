@@ -1,6 +1,6 @@
 /** Tiny bus so any LLM / agent job can drive the engine-specific analysis graphic. */
 
-export type SceneEngine = 'grok' | 'claude' | 'deepseek' | 'kimi' | string
+export type SceneEngine = 'grok' | 'claude' | 'deepseek' | 'kimi' | 'astra' | string
 
 export type AnalysisSceneState = {
   id: string
@@ -25,6 +25,7 @@ export function inferSceneEngine(
   if (/\bgrok\b/.test(s)) return 'grok'
   if (/deepseek/.test(s)) return 'deepseek'
   if (/\bkimi\b/.test(s)) return 'kimi'
+  if (/astra|gpt-6\.3/.test(s)) return 'astra'
   return fallback
 }
 

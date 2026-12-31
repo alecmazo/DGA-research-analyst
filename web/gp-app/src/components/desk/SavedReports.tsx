@@ -55,6 +55,7 @@ function freshnessMs(rep: SavedReport): number {
     tsMs(rep.claude_generated_at),
     tsMs(rep.kimi_generated_at),
     tsMs(rep.deepseek_generated_at),
+    tsMs(rep.astra_generated_at),
     tsMs(rep.last_attempt_at),
     tsMs(rep.report_date),
   )

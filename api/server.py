@@ -7542,7 +7542,7 @@ def _persist_analysis_text(
     provider = (provider or "grok").lower().strip()
     if provider == "volume":
         provider = "kimi"
-    if provider not in ("grok", "claude", "kimi", "deepseek", "local"):
+    if provider not in ("grok", "claude", "kimi", "deepseek", "astra", "local"):
         return False, 0
     _suffix  = "" if provider == "grok" else f"_{provider}"
     _md_path = analyst.STOCKS_FOLDER / f"{ticker}_DGA_Report{_suffix}.md"
@@ -7651,7 +7651,7 @@ def _persist_analysis_text(
             print(f"❌ [persist] LOCAL DB write failed for {ticker}: {e!s:.300}")
             return False, len(text)
 
-    if provider in ("claude", "kimi", "deepseek"):
+    if provider in ("claude", "kimi", "deepseek", "astra"):
         try:
             ok = _db_upsert_report(
                 ticker, text, summary,
@@ -8069,7 +8069,7 @@ def _analyze_stage(step: str, label: str = "") -> tuple[str, str]:
     if "render" in s or "word" in s or "docx" in s:
         return "word", "Word"
     if (
-        step in ("grok", "claude", "kimi", "deepseek", "local", "llm", "write")
+        step in ("grok", "claude", "kimi", "deepseek", "astra", "local", "llm", "write")
         or "writing" in s
         or "generating" in s
         or "analyzing" in s
@@ -8143,10 +8143,9 @@ def _run_analysis(job_id: str, ticker: str, generate_gamma: bool,
       • 'both'     — Grok then Claude sequentially (job stays running until both done)
     """
     provider = (llm_provider or "grok").lower().strip()
-    if provider == "volume":
-        # Legacy alias: prefer Kimi when configured, else DeepSeek
-        provider = "kimi" if getattr(analyst, "kimi_configured", lambda: False)() else "deepseek"
-    if provider not in ("grok", "claude", "deepseek", "kimi", "local", "both"):
+    if provider in ("volume", "kimi"):
+        provider = "grok"
+    if provider not in ("grok", "claude", "deepseek", "astra", "local", "both"):
         provider = "grok"
     resolved_local = None
     if provider == "local" and local_model:
@@ -8252,7 +8251,7 @@ def _run_analysis(job_id: str, ticker: str, generate_gamma: bool,
                 verbose=False,
                 on_progress=_record_progress,
                 llm_provider=provider,
-                reuse_user_msg=(provider in ("claude", "kimi", "local")),
+                reuse_user_msg=(provider in ("claude", "kimi", "astra", "local")),
                 should_cancel=_cancel_requested,
                 local_model=resolved_local,
             )
@@ -8896,9 +8895,9 @@ def start_report_compare(ticker: str, request: Request,
     """
     _claims_or_401(request)
     provider = (provider or "claude").lower().strip()
-    if provider not in ("claude", "grok", "deepseek", "kimi"):
+    if provider not in ("claude", "grok", "deepseek", "astra"):
         raise HTTPException(422, f"Unknown provider: {provider!r}. "
-                                  "Use claude | deepseek | kimi | grok")
+                                  "Use claude | deepseek | astra | grok")
     tk = (ticker or "").strip().upper()
     if not tk or not tk.replace(".", "").replace("-", "").isalnum() or len(tk) > 12:
         raise HTTPException(422, "Invalid ticker")
@@ -8912,14 +8911,14 @@ def start_report_compare(ticker: str, request: Request,
         try:
             with _fund_conn() as conn, conn.cursor(cursor_factory=_RealDictCursor) as cur:
                 cur.execute("""
-                    SELECT report_md, report_md_claude, report_md_deepseek, report_md_kimi
+                    SELECT report_md, report_md_claude, report_md_deepseek, report_md_kimi, report_md_astra
                       FROM analyst_reports WHERE ticker = %s
                 """, (tk,))
                 row = cur.fetchone() or {}
             has_any_report = any(
                 (row.get(c) or "").strip()
                 for c in ("report_md", "report_md_claude",
-                          "report_md_deepseek", "report_md_kimi")
+                          "report_md_deepseek", "report_md_kimi", "report_md_astra")
             )
             has_grok_disk = has_grok_disk or bool((row.get("report_md") or "").strip())
         except Exception:
@@ -9263,7 +9262,7 @@ def get_report_comparison(ticker: str, request: Request, provider: str = "claude
     """
     _claims_or_401(request)
     provider = (provider or "claude").lower().strip()
-    if provider not in ("claude", "grok", "deepseek", "kimi"):
+    if provider not in ("claude", "grok", "deepseek", "kimi", "astra"):
         provider = "claude"
     tk = (ticker or "").strip().upper()
 
@@ -9272,6 +9271,7 @@ def get_report_comparison(ticker: str, request: Request, provider: str = "claude
         ("grok",     "report_md",         "generated_at",         "",         "GROK_MODEL"),
         ("claude",   "report_md_claude",  "claude_generated_at",  "claude",   "CLAUDE_MODEL"),
         ("deepseek", "report_md_deepseek","deepseek_generated_at","deepseek", "DEEPSEEK_MODEL"),
+        ("astra",    "report_md_astra",   "astra_generated_at",   "astra",    "ASTRA_MODEL"),
         ("kimi",     "report_md_kimi",    "kimi_generated_at",    "kimi",     "KIMI_MODEL"),
     )
 
@@ -9281,6 +9281,7 @@ def get_report_comparison(ticker: str, request: Request, provider: str = "claude
         "grok": analyst.STOCKS_FOLDER / f"{tk}_DGA_Report.md",
         "claude": analyst.STOCKS_FOLDER / f"{tk}_DGA_Report_claude.md",
         "deepseek": analyst.STOCKS_FOLDER / f"{tk}_DGA_Report_deepseek.md",
+        "astra": analyst.STOCKS_FOLDER / f"{tk}_DGA_Report_astra.md",
         "kimi": analyst.STOCKS_FOLDER / f"{tk}_DGA_Report_kimi.md",
     }
 
@@ -9292,6 +9293,7 @@ def get_report_comparison(ticker: str, request: Request, provider: str = "claude
                     SELECT report_md, generated_at,
                            report_md_claude, claude_generated_at,
                            report_md_deepseek, deepseek_generated_at,
+                           report_md_astra, astra_generated_at,
                            report_md_kimi, kimi_generated_at
                       FROM analyst_reports
                      WHERE ticker = %s
@@ -9370,7 +9372,7 @@ def get_report_comparison(ticker: str, request: Request, provider: str = "claude
         if e["has_report"] or e["configured"] or eng == "grok" or eng == provider:
             show.append(eng)
     # Prefer a stable order: grok, claude, deepseek, kimi
-    order = ["grok", "claude", "deepseek", "kimi"]
+    order = ["grok", "claude", "astra", "deepseek", "kimi"]
     show = [e for e in order if e in show]
 
     # Backward-compat: grok + single alt (requested provider)
@@ -9663,7 +9665,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui908-20261231-opus-56"
+WEB_BUILD_VERSION = "ui909-20261231-astra"
 
 
 @app.get("/api/build")
@@ -10247,6 +10249,10 @@ def config_models():
                 round(float(est_v(ds_model, 30_000, 8_000)), 4) if callable(est_v) else 0.01,
                 round(float(est_v(ds_model, 45_000, 16_000)), 4) if callable(est_v) else 0.05,
             ],
+            "astra_report": [
+                round(float(analyst.estimate_astra_cost(30_000, 8_000)), 2),
+                round(float(analyst.estimate_astra_cost(45_000, 16_000)), 2),
+            ],
             # Flat bands (legacy chips) + per-engine maps for Desk.
             # Claude $ = cumulative tool-loop tokens at live $/Mtok (thinking OFF).
             # Opus 5 with thinking-on was $4.60–$5.90/review; 4.8 history was ~$1.
@@ -10272,6 +10278,10 @@ def config_models():
                     round(float(est_v(ds_model, 12_000, 2_500)), 3) if callable(est_v) else 0.01,
                     round(float(est_v(ds_model, 35_000, 8_000)), 2) if callable(est_v) else 0.08,
                 ],
+                "astra": [
+                    round(float(analyst.estimate_astra_cost(20_000, 4_000)), 2),
+                    round(float(analyst.estimate_astra_cost(80_000, 12_000)), 2),
+                ],
             },
             "strategist_by_provider": {
                 # Whole-book review — thinking off, ≤12 Claude steps
@@ -10286,6 +10296,10 @@ def config_models():
                 "deepseek": [
                     round(float(est_v(ds_model, 25_000, 6_000)), 2) if callable(est_v) else 0.05,
                     round(float(est_v(ds_model, 60_000, 14_000)), 2) if callable(est_v) else 0.25,
+                ],
+                "astra": [
+                    round(float(analyst.estimate_astra_cost(40_000, 8_000)), 2),
+                    round(float(analyst.estimate_astra_cost(140_000, 22_000)), 2),
                 ],
             },
             "volume_active":      vol_on,
@@ -11293,6 +11307,8 @@ def local_compare_pack(ticker: str, request: Request):
                            kimi_price_target, kimi_upside_pct,
                            report_md_deepseek, deepseek_generated_at, deepseek_rating,
                            deepseek_price_target, deepseek_upside_pct,
+                           report_md_astra, astra_generated_at, astra_rating,
+                           astra_price_target, astra_upside_pct,
                            report_md_local, local_generated_at, local_rating,
                            local_price_target, local_upside_pct,
                            local_model, local_report_date, local_runs
@@ -11445,33 +11461,29 @@ def start_analysis(req: AnalyzeRequest, background_tasks: BackgroundTasks,
     if not ticker or len(ticker) > 12 or not re.fullmatch(r"[A-Z][A-Z0-9.\-]{0,11}", ticker):
         raise HTTPException(status_code=422, detail="Invalid ticker symbol")
 
-    allowed = ("grok", "claude", "deepseek", "kimi", "local", "both")
+    allowed = ("grok", "claude", "deepseek", "astra", "local", "both")
     raw_list = req.llm_providers if isinstance(req.llm_providers, list) else []
     providers: list[str] = []
     for p in raw_list:
         p = (p or "").lower().strip()
-        if p == "volume":
-            p = (
-                "kimi" if getattr(analyst, "kimi_configured", lambda: False)()
-                else "deepseek"
-            )
+        if p in ("volume", "kimi"):
+            continue
         if p in allowed and p != "both" and p not in providers:
             providers.append(p)
     # Grok first so Claude/Kimi can reuse its user_msg cache.
-    _ord = ("grok", "claude", "kimi", "deepseek", "local")
+    _ord = ("grok", "claude", "astra", "deepseek", "local")
     providers.sort(key=lambda p: _ord.index(p) if p in _ord else 99)
     provider = (req.llm_provider or "grok").lower().strip()
-    if provider == "volume":
-        # Legacy alias → Kimi when configured, else DeepSeek
-        provider = (
-            "kimi" if getattr(analyst, "kimi_configured", lambda: False)()
-            else "deepseek"
+    if provider in ("volume", "kimi"):
+        raise HTTPException(
+            status_code=422,
+            detail="llm_provider must be 'grok' | 'claude' | 'deepseek' | 'astra' | 'local' | 'both'",
         )
     if not providers:
         if provider not in allowed:
             raise HTTPException(
                 status_code=422,
-                detail="llm_provider must be 'grok' | 'claude' | 'deepseek' | 'kimi' | 'local' | 'both'",
+                detail="llm_provider must be 'grok' | 'claude' | 'deepseek' | 'astra' | 'local' | 'both'",
             )
         providers = [provider]
 
@@ -11572,6 +11584,7 @@ def get_job_status(job_id: str):
                 "claude": "report_md_claude",
                 "kimi": "report_md_kimi",
                 "deepseek": "report_md_deepseek",
+                "astra": "report_md_astra",
             }.get(prov, "report_md")
             try:
                 with _fund_conn() as conn, conn.cursor() as cur:
@@ -11588,7 +11601,7 @@ def get_job_status(job_id: str):
         # prior Grok file made a lost Claude job look "done" with no Claude
         # report — Analyze Ticker then appeared to skip Claude entirely.
         found_prov = None
-        parts = [p for p in provider.split("+") if p in ("grok", "claude", "kimi", "deepseek")]
+        parts = [p for p in provider.split("+") if p in ("grok", "claude", "kimi", "deepseek", "astra")]
         if provider == "both":
             grok_ok = _fs_has("grok") or _db_has("grok")
             claude_ok = _fs_has("claude") or _db_has("claude")
@@ -11599,7 +11612,7 @@ def get_job_status(job_id: str):
             # has a report. Partial completion must not look "done".
             if all(_fs_has(p) or _db_has(p) for p in parts):
                 found_prov = provider
-        elif provider in ("grok", "claude", "kimi", "deepseek"):
+        elif provider in ("grok", "claude", "kimi", "deepseek", "astra"):
             if _fs_has(provider) or _db_has(provider):
                 found_prov = provider
 
@@ -11894,7 +11907,7 @@ def get_report(ticker: str, provider: str = "grok", as_stored: bool = False, mod
     provider = (provider or "grok").lower().strip()
     if provider == "volume":
         provider = "kimi"
-    if provider not in ("grok", "claude", "kimi", "deepseek", "local"):
+    if provider not in ("grok", "claude", "kimi", "deepseek", "astra", "local"):
         provider = "grok"
     if provider == "local" and _PSYCOPG2_OK and os.environ.get("DATABASE_URL"):
         # Do this before the pooled read. A stalled checkout never sends a
@@ -11957,6 +11970,8 @@ def get_report(ticker: str, provider: str = "grok", as_stored: bool = False, mod
                  "kimi_rating", "kimi_price_target", "kimi_upside_pct"),
                 ("deepseek", "report_md_deepseek", "deepseek_generated_at",
                  "deepseek_rating", "deepseek_price_target", "deepseek_upside_pct"),
+                ("astra", "report_md_astra", "astra_generated_at",
+                 "astra_rating", "astra_price_target", "astra_upside_pct"),
                 ("grok", "report_md", "generated_at",
                  "rating", "price_target", "upside_pct"),
             )
@@ -12024,6 +12039,8 @@ def get_report(ticker: str, provider: str = "grok", as_stored: bool = False, mod
                 engines.append("kimi")
             if (row.get("report_md_deepseek") or "").strip():
                 engines.append("deepseek")
+            if (row.get("report_md_astra") or "").strip():
+                engines.append("astra")
             # Local notes stay off the desk report window. A local open
             # lists only itself so it cannot switch into a Rock report.
             if (payload.get("provider") or "") == "local":
@@ -12089,11 +12106,13 @@ def get_report(ticker: str, provider: str = "grok", as_stored: bool = False, mod
                            report_md_claude, claude_generated_at,
                            report_md_kimi, kimi_generated_at,
                            report_md_deepseek, deepseek_generated_at,
+                           report_md_astra, astra_generated_at,
                            report_md_local, local_generated_at, local_gamma_url, local_model, local_runs,
                            rating, price_target, upside_pct,
                            claude_rating, claude_price_target, claude_upside_pct,
                            kimi_rating, kimi_price_target, kimi_upside_pct,
                            deepseek_rating, deepseek_price_target, deepseek_upside_pct,
+                           astra_rating, astra_price_target, astra_upside_pct,
                            local_rating, local_price_target, local_upside_pct,
                            COALESCE(version_count, 1) AS version_count,
                            delta_from_prior
@@ -12162,6 +12181,26 @@ def get_report(ticker: str, provider: str = "grok", as_stored: bool = False, mod
                                          else _f(row.get("price_target")),
                         "upside_pct": _f(row.get("deepseek_upside_pct"))
                                        if row.get("deepseek_upside_pct") is not None
+                                       else _f(row.get("upside_pct")),
+                    })
+                if provider == "astra" and (row.get("report_md_astra") or "").strip():
+                    return _present_md(row["report_md_astra"], row=row, payload={
+                        "ticker": ticker,
+                        "provider": "astra",
+                        "version_count": _vc,
+                        "delta_from_prior": _parse_delta_blob(_delta_raw, "astra"),
+                        "report_md": row["report_md_astra"],
+                        "generated_at": _iso(row.get("astra_generated_at")),
+                        "has_docx": False,
+                        "has_pptx": False,
+                        "gamma_url": None,
+                        "gamma_generated_at": None,
+                        "rating": row.get("astra_rating") or row.get("rating"),
+                        "price_target": _f(row.get("astra_price_target"))
+                                         if row.get("astra_price_target") is not None
+                                         else _f(row.get("price_target")),
+                        "upside_pct": _f(row.get("astra_upside_pct"))
+                                       if row.get("astra_upside_pct") is not None
                                        else _f(row.get("upside_pct")),
                     })
                 if provider == "local":
@@ -12238,6 +12277,7 @@ def get_report(ticker: str, provider: str = "grok", as_stored: bool = False, mod
                         ("claude", "report_md_claude", "claude_generated_at", "claude_rating", "claude_price_target", "claude_upside_pct"),
                         ("kimi", "report_md_kimi", "kimi_generated_at", "kimi_rating", "kimi_price_target", "kimi_upside_pct"),
                         ("deepseek", "report_md_deepseek", "deepseek_generated_at", "deepseek_rating", "deepseek_price_target", "deepseek_upside_pct"),
+                        ("astra", "report_md_astra", "astra_generated_at", "astra_rating", "astra_price_target", "astra_upside_pct"),
                     ):
                         if (row.get(md_key) or "").strip():
                             return _present_md(row[md_key], row=row, payload={
@@ -12319,7 +12359,7 @@ def report_history(ticker: str, provider: str = "grok", request: Request = None)
     provider = (provider or "grok").lower().strip()
     if provider == "volume":
         provider = "kimi"
-    if provider not in ("grok", "claude", "kimi", "deepseek", "local"):
+    if provider not in ("grok", "claude", "kimi", "deepseek", "astra", "local"):
         provider = "grok"
     try:
         _ensure_report_history_tables()
@@ -12364,6 +12404,7 @@ def report_history(ticker: str, provider: str = "grok", request: Request = None)
                     "claude": ("report_md_claude", "claude_generated_at", "claude_rating", "claude_price_target", "claude_upside_pct", "claude_report_date"),
                     "kimi": ("report_md_kimi", "kimi_generated_at", "kimi_rating", "kimi_price_target", "kimi_upside_pct", "kimi_report_date"),
                     "deepseek": ("report_md_deepseek", "deepseek_generated_at", "deepseek_rating", "deepseek_price_target", "deepseek_upside_pct", "deepseek_report_date"),
+                    "astra": ("report_md_astra", "astra_generated_at", "astra_rating", "astra_price_target", "astra_upside_pct", "astra_report_date"),
                     "local": ("report_md_local", "local_generated_at", "local_rating", "local_price_target", "local_upside_pct", "local_report_date"),
                 }
                 cols = col_map[provider]
@@ -12491,6 +12532,10 @@ _VERSION_CLEAR_COLUMNS = {
     "deepseek": (
         "report_md_deepseek", "deepseek_generated_at", "deepseek_rating",
         "deepseek_price_target", "deepseek_upside_pct", "deepseek_report_date",
+    ),
+    "astra": (
+        "report_md_astra", "astra_generated_at", "astra_rating",
+        "astra_price_target", "astra_upside_pct", "astra_report_date",
     ),
     "local": (
         "report_md_local", "local_generated_at", "local_rating",
@@ -12717,7 +12762,7 @@ def email_saved_report_pdf(ticker: str, body: SavedReportEmailRequest, request: 
     if not tk or len(tk) > 12 or not re.fullmatch(r"[A-Z0-9.\-]+", tk):
         raise HTTPException(422, "Invalid ticker")
     provider = (body.provider or "grok").lower().strip()
-    if provider not in ("grok", "claude", "kimi", "deepseek", "local"):
+    if provider not in ("grok", "claude", "kimi", "deepseek", "astra", "local"):
         provider = "grok"
     html_doc = _dga_saved_report_pdf_html(
         ticker=tk,
@@ -13026,7 +13071,7 @@ def download_xlsx(
     provider = (provider or "grok").lower().strip()
     if provider == "volume":
         provider = "kimi"
-    if provider not in ("grok", "claude", "kimi", "deepseek", "local"):
+    if provider not in ("grok", "claude", "kimi", "deepseek", "astra", "local"):
         provider = "grok"
 
     payload: dict = {}
@@ -18566,7 +18611,7 @@ def _parse_delta_blob(raw, provider: str | None = None):
         d = raw.get(provider) or raw.get((provider or "").lower())
         return d if isinstance(d, dict) else None
     # No provider: prefer grok, else first non-empty engine entry
-    for k in ("grok", "claude", "kimi", "deepseek"):
+    for k in ("grok", "claude", "kimi", "deepseek", "astra"):
         if isinstance(raw.get(k), dict):
             return raw[k]
     for k, v in raw.items():
@@ -18633,6 +18678,7 @@ def _archive_prior_report_version(cur, ticker: str, provider: str, new_summary: 
         "claude": "report_md_claude",
         "kimi": "report_md_kimi",
         "deepseek": "report_md_deepseek",
+        "astra": "report_md_astra",
         "local": "report_md_local",
     }.get(provider, "report_md")
     col_gen = {
@@ -18640,6 +18686,7 @@ def _archive_prior_report_version(cur, ticker: str, provider: str, new_summary: 
         "claude": "claude_generated_at",
         "kimi": "kimi_generated_at",
         "deepseek": "deepseek_generated_at",
+        "astra": "astra_generated_at",
         "local": "local_generated_at",
     }.get(provider, "generated_at")
     col_rating = {
@@ -18647,6 +18694,7 @@ def _archive_prior_report_version(cur, ticker: str, provider: str, new_summary: 
         "claude": "claude_rating",
         "kimi": "kimi_rating",
         "deepseek": "deepseek_rating",
+        "astra": "astra_rating",
         "local": "local_rating",
     }.get(provider, "rating")
     col_pt = {
@@ -18654,6 +18702,7 @@ def _archive_prior_report_version(cur, ticker: str, provider: str, new_summary: 
         "claude": "claude_price_target",
         "kimi": "kimi_price_target",
         "deepseek": "deepseek_price_target",
+        "astra": "astra_price_target",
         "local": "local_price_target",
     }.get(provider, "price_target")
     col_up = {
@@ -18661,6 +18710,7 @@ def _archive_prior_report_version(cur, ticker: str, provider: str, new_summary: 
         "claude": "claude_upside_pct",
         "kimi": "kimi_upside_pct",
         "deepseek": "deepseek_upside_pct",
+        "astra": "astra_upside_pct",
         "local": "local_upside_pct",
     }.get(provider, "upside_pct")
     col_rd = {
@@ -18668,6 +18718,7 @@ def _archive_prior_report_version(cur, ticker: str, provider: str, new_summary: 
         "claude": "claude_report_date",
         "kimi": "kimi_report_date",
         "deepseek": "deepseek_report_date",
+        "astra": "astra_report_date",
         "local": "local_report_date",
     }.get(provider, "report_date")
 
@@ -19187,6 +19238,40 @@ def _db_upsert_report(
                             deepseek_rating       = EXCLUDED.deepseek_rating,
                             deepseek_price_target = EXCLUDED.deepseek_price_target,
                             deepseek_upside_pct   = EXCLUDED.deepseek_upside_pct,
+                            archived              = FALSE,
+                            last_attempt_at       = CASE WHEN %s THEN NOW()
+                                                         ELSE analyst_reports.last_attempt_at END,
+                            last_attempt_status   = CASE WHEN %s THEN 'success'
+                                                         ELSE analyst_reports.last_attempt_status END,
+                            last_attempt_error    = CASE WHEN %s THEN NULL
+                                                         ELSE analyst_reports.last_attempt_error END
+                    """, (
+                        ticker, md_text, report_date,
+                        summary.get("rating"), summary.get("price_target"),
+                        summary.get("upside_pct"),
+                        _touch, _touch, _touch, _touch,
+                    ))
+                    if delta_from_prior is not None:
+                        _stamp_report_delta(cur, ticker, provider, delta_from_prior)
+
+                elif provider == "astra":
+                    cur.execute("""
+                        INSERT INTO analyst_reports
+                            (ticker, generated_at, report_md, has_docx, has_pptx,
+                             report_md_astra, astra_generated_at, astra_report_date,
+                             astra_rating, astra_price_target, astra_upside_pct,
+                             last_attempt_at, last_attempt_status, last_attempt_error)
+                        VALUES (%s, NOW(), '', FALSE, FALSE,
+                                %s, NOW(), %s, %s, %s, %s,
+                                NOW(), 'success', NULL)
+                        ON CONFLICT (ticker) DO UPDATE SET
+                            report_md_astra    = EXCLUDED.report_md_astra,
+                            astra_generated_at = CASE WHEN %s THEN NOW()
+                                                         ELSE COALESCE(analyst_reports.astra_generated_at, NOW()) END,
+                            astra_report_date  = EXCLUDED.astra_report_date,
+                            astra_rating       = EXCLUDED.astra_rating,
+                            astra_price_target = EXCLUDED.astra_price_target,
+                            astra_upside_pct   = EXCLUDED.astra_upside_pct,
                             archived              = FALSE,
                             last_attempt_at       = CASE WHEN %s THEN NOW()
                                                          ELSE analyst_reports.last_attempt_at END,
@@ -20071,9 +20156,10 @@ def list_reports(request: Request = None):
                                claude_generated_at, claude_rating,
                                claude_price_target, claude_upside_pct,
                                report_date, claude_report_date,
-                               kimi_generated_at, deepseek_generated_at,
+                               kimi_generated_at, deepseek_generated_at, astra_generated_at,
                                kimi_rating, kimi_price_target, kimi_upside_pct,
                                deepseek_rating, deepseek_price_target, deepseek_upside_pct,
+                               astra_rating, astra_price_target, astra_upside_pct,
                                COALESCE(version_count, 1) AS version_count,
                                delta_from_prior,
                                stock_style, stock_style_note, dcf_value,
@@ -20086,6 +20172,7 @@ def list_reports(request: Request = None):
                           COALESCE(claude_generated_at, TIMESTAMP '1970-01-01'),
                           COALESCE(kimi_generated_at, TIMESTAMP '1970-01-01'),
                           COALESCE(deepseek_generated_at, TIMESTAMP '1970-01-01'),
+                          COALESCE(astra_generated_at, TIMESTAMP '1970-01-01'),
                           COALESCE(last_attempt_at, TIMESTAMP '1970-01-01')
                         ) DESC NULLS LAST
                     """)
@@ -20118,9 +20205,11 @@ def list_reports(request: Request = None):
                         has_claude = bool(r.get("claude_generated_at"))
                         has_kimi   = bool(r.get("kimi_generated_at"))
                         has_ds     = bool(r.get("deepseek_generated_at"))
+                        has_astra  = bool(r.get("astra_generated_at"))
                         providers = []
                         if has_grok:   providers.append("grok")
                         if has_claude: providers.append("claude")
+                        if has_astra:  providers.append("astra")
                         if has_kimi:   providers.append("kimi")
                         if has_ds:     providers.append("deepseek")
                         if len(providers) > 1:
@@ -20152,12 +20241,14 @@ def list_reports(request: Request = None):
                         pt_c  = float(r["claude_price_target"])  if r["claude_price_target"]  is not None else None
                         pt_k  = float(r["kimi_price_target"])    if r.get("kimi_price_target") is not None else None
                         pt_ds = float(r["deepseek_price_target"]) if r.get("deepseek_price_target") is not None else None
+                        pt_as = float(r["astra_price_target"]) if r.get("astra_price_target") is not None else None
                         up_g  = float(r["upside_pct"])           if r["upside_pct"]           is not None else None
                         up_c  = float(r["claude_upside_pct"])    if r["claude_upside_pct"]    is not None else None
                         up_k  = float(r["kimi_upside_pct"])      if r.get("kimi_upside_pct")  is not None else None
                         up_ds = float(r["deepseek_upside_pct"])  if r.get("deepseek_upside_pct") is not None else None
-                        pts = [p for p in (pt_g, pt_c, pt_k, pt_ds) if p is not None]
-                        ups = [u for u in (up_g, up_c, up_k, up_ds) if u is not None]
+                        up_as = float(r["astra_upside_pct"])  if r.get("astra_upside_pct") is not None else None
+                        pts = [p for p in (pt_g, pt_c, pt_k, pt_ds, pt_as) if p is not None]
+                        ups = [u for u in (up_g, up_c, up_k, up_ds, up_as) if u is not None]
                         eff_pt = min(pts) if pts else None
                         eff_up = min(ups) if ups else None
 
@@ -20195,9 +20286,16 @@ def list_reports(request: Request = None):
                                 r["deepseek_generated_at"].isoformat()
                                 if r.get("deepseek_generated_at") else None
                             ),
+                            "astra_generated_at": (
+                                r["astra_generated_at"].isoformat()
+                                if r.get("astra_generated_at") else None
+                            ),
+                            "astra_price_target": pt_as,
+                            "astra_upside_pct": up_as,
                             "claude_rating":       r["claude_rating"],
                             "kimi_rating":         r.get("kimi_rating"),
                             "deepseek_rating":     r.get("deepseek_rating"),
+                            "astra_rating":        r.get("astra_rating"),
                             "providers":           providers,
                             "provider_badge":      provider_badge,
                             # As-of dates pulled from each LLM's report header
@@ -23557,6 +23655,12 @@ def _ensure_analyst_reports_table(conn) -> None:
         ("deepseek_price_target", "ALTER TABLE analyst_reports ADD COLUMN IF NOT EXISTS deepseek_price_target NUMERIC"),
         ("deepseek_upside_pct",   "ALTER TABLE analyst_reports ADD COLUMN IF NOT EXISTS deepseek_upside_pct NUMERIC"),
         ("deepseek_report_date",  "ALTER TABLE analyst_reports ADD COLUMN IF NOT EXISTS deepseek_report_date TEXT"),
+        ("report_md_astra",       "ALTER TABLE analyst_reports ADD COLUMN IF NOT EXISTS report_md_astra TEXT"),
+        ("astra_generated_at",    "ALTER TABLE analyst_reports ADD COLUMN IF NOT EXISTS astra_generated_at TIMESTAMP"),
+        ("astra_rating",          "ALTER TABLE analyst_reports ADD COLUMN IF NOT EXISTS astra_rating VARCHAR(30)"),
+        ("astra_price_target",    "ALTER TABLE analyst_reports ADD COLUMN IF NOT EXISTS astra_price_target NUMERIC"),
+        ("astra_upside_pct",      "ALTER TABLE analyst_reports ADD COLUMN IF NOT EXISTS astra_upside_pct NUMERIC"),
+        ("astra_report_date",     "ALTER TABLE analyst_reports ADD COLUMN IF NOT EXISTS astra_report_date TEXT"),
         ("report_md_local",       "ALTER TABLE analyst_reports ADD COLUMN IF NOT EXISTS report_md_local TEXT"),
         ("local_generated_at",    "ALTER TABLE analyst_reports ADD COLUMN IF NOT EXISTS local_generated_at TIMESTAMP"),
         ("local_rating",          "ALTER TABLE analyst_reports ADD COLUMN IF NOT EXISTS local_rating VARCHAR(30)"),
@@ -32723,7 +32827,7 @@ _AGENTIC_TOOLS = [
             "properties": {
                 "ticker": {"type": "string"},
                 "provider": {"type": "string",
-                             "enum": ["grok", "claude", "kimi", "deepseek", "both"],
+                             "enum": ["grok", "claude", "kimi", "deepseek", "astra", "both"],
                              "description": "Which version to read. Default 'both'."},
             },
             "required": ["ticker"],
@@ -33144,7 +33248,7 @@ def _agentic_exec_tool(name: str, args: dict) -> str:
             with _fund_conn() as conn, conn.cursor(cursor_factory=_RealDictCursor) as cur:
                 try:
                     cur.execute("""SELECT report_md, report_md_claude, report_md_kimi,
-                                          report_md_deepseek, rating, price_target,
+                                          report_md_deepseek, report_md_astra, rating, price_target,
                                           upside_pct, generated_at
                                      FROM analyst_reports WHERE ticker = %s""", (tk,))
                 except Exception:
@@ -33158,6 +33262,7 @@ def _agentic_exec_tool(name: str, args: dict) -> str:
             claude_md = (row.get("report_md_claude") or "").strip()
             kimi_md   = (row.get("report_md_kimi") or "").strip()
             ds_md     = (row.get("report_md_deepseek") or "").strip()
+            astra_md  = (row.get("report_md_astra") or "").strip()
             # Tight excerpts — full 8k×N engines was re-billed every tool round.
             MAX = 3500
             BOTH = 1800
@@ -33173,6 +33278,8 @@ def _agentic_exec_tool(name: str, args: dict) -> str:
                 parts.append(f"\n══ KIMI K3 REPORT ══\n{kimi_md[:cap]}")
             if provider in ("deepseek", "both", "all") and ds_md:
                 parts.append(f"\n══ DEEPSEEK REPORT ══\n{ds_md[:cap]}")
+            if provider in ("astra", "both", "all") and astra_md:
+                parts.append(f"\n══ GPT 6.3 ASTRA REPORT ══\n{astra_md[:cap]}")
             return "\n".join(parts) if len(parts) > 1 else f"No {provider} report text for {tk}."
 
         if name == "get_recent_news":
@@ -33756,7 +33863,7 @@ def _agent_route_and_model(mode: str = "agentic",
     ov = (provider_override or "").lower().strip()
     if ov in ("volume", "kimi"):
         ov = ""
-    if ov in ("claude", "grok", "deepseek"):
+    if ov in ("claude", "grok", "deepseek", "astra"):
         prov = ov
     else:
         try:
@@ -33770,6 +33877,8 @@ def _agent_route_and_model(mode: str = "agentic",
         return "grok", getattr(analyst, "GROK_MODEL", None) or _agentic_model()
     if prov == "deepseek":
         return "deepseek", getattr(analyst, "DEEPSEEK_MODEL", "deepseek-v4-pro")
+    if prov == "astra":
+        return "astra", getattr(analyst, "ASTRA_MODEL", "gpt-6.3-astra")
     # default Claude
     return "claude", _agentic_model() or _desk_claude_model()
 
@@ -33834,6 +33943,14 @@ def _agentic_openai_client(provider: str, *, timeout: float | None = None,
             timeout=_to,
             **extra,
         )
+    if p == "astra":
+        if not getattr(analyst, "astra_configured", lambda: False)():
+            raise RuntimeError("GPT 6.3 Astra not configured (OPENAI_API_KEY)")
+        return OpenAI(
+            api_key=(os.environ.get("OPENAI_API_KEY") or "").strip(),
+            timeout=max(_to, 180.0),
+            **extra,
+        )
     raise RuntimeError(f"No OpenAI client for provider {provider!r}")
 
 
@@ -33845,6 +33962,8 @@ def _agentic_estimate_cost(provider: str, model: str, inp: int, out: int) -> flo
             return float(analyst.estimate_grok_cost(model, inp, out, 0))
         if provider in ("kimi", "deepseek", "volume"):
             return float(analyst.estimate_volume_cost(model, inp, out))
+        if provider == "astra":
+            return float(analyst.estimate_astra_cost(inp, out))
     except Exception:
         pass
     return 0.0
@@ -34201,17 +34320,24 @@ def _run_agentic_analysis(job_id: str, question: str,
         if mode == "quarterly_letter":
             _max_out = 2200
         else:
-            _max_out = 12000 if provider == "grok" else 8000
+            _max_out = 16000 if provider == "astra" else (12000 if provider == "grok" else 8000)
 
         def _oai_final_write(msgs, reason: str):
             """One no-tools completion with quality final prompt."""
-            return oai.chat.completions.create(
-                model=model, temperature=_oai_temp, max_tokens=_max_out,
+            kw = dict(
+                model=model,
                 messages=msgs + [{
                     "role": "user",
                     "content": _agentic_final_write_prompt(mode, model or "", reason=reason),
                 }],
             )
+            if provider == "astra":
+                kw["max_completion_tokens"] = _max_out
+                kw["reasoning_effort"] = "medium"
+            else:
+                kw["temperature"] = _oai_temp
+                kw["max_tokens"] = _max_out
+            return oai.chat.completions.create(**kw)
 
         for step in range(max_steps):
             _elapsed = time.time() - _loop_t0
@@ -34233,8 +34359,13 @@ def _run_agentic_analysis(job_id: str, question: str,
                  provider=provider, model=model)
             create_kw = dict(
                 model=model, messages=messages,
-                temperature=_oai_temp, max_tokens=_max_out,
             )
+            if provider == "astra":
+                create_kw["max_completion_tokens"] = _max_out
+                create_kw["reasoning_effort"] = "medium"
+            else:
+                create_kw["temperature"] = _oai_temp
+                create_kw["max_tokens"] = _max_out
             if provider == "grok":
                 # Reports use Settings → Models. A letter is prose from the
                 # prompt already built, so low effort returns the section
@@ -40432,8 +40563,8 @@ def transcripts_ask(request: Request):
     provider = str((body or {}).get("provider") or "").strip().lower()
     if provider == "local":
         raise HTTPException(400, "The local model is called from this Mac, not from this API")
-    if provider not in ("grok", "claude", "deepseek"):
-        raise HTTPException(400, "Choose Grok, Claude, or DeepSeek")
+    if provider not in ("grok", "claude", "deepseek", "astra"):
+        raise HTTPException(400, "Choose Grok, Claude, GPT-Astra, or DeepSeek")
     if len(question) < 4:
         raise HTTPException(400, "Ask a real question")
     scope = str((body or {}).get("scope") or "open").strip().lower()

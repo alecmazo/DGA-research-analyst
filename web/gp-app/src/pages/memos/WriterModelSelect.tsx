@@ -13,6 +13,7 @@ const KEY = 'dga.memo.writer.model'
 const CLOUD = [
   { id: 'grok', label: 'Grok' },
   { id: 'claude', label: 'Claude' },
+  { id: 'astra', label: 'GPT-Astra' },
   { id: 'deepseek', label: 'DeepSeek' },
 ]
 

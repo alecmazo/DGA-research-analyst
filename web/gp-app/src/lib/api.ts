@@ -613,7 +613,7 @@ export type MeResponse = {
   demo_mode?: boolean
 }
 
-export type LlmProvider = 'grok' | 'claude' | 'deepseek' | 'kimi' | 'local'
+export type LlmProvider = 'grok' | 'claude' | 'deepseek' | 'kimi' | 'astra' | 'local'
 
 export type ReportDelta = {
   has_change?: boolean
@@ -651,6 +651,7 @@ export type SavedReport = {
   claude_generated_at?: string | null
   kimi_generated_at?: string | null
   deepseek_generated_at?: string | null
+  astra_generated_at?: string | null
   last_attempt_at?: string | null
   last_attempt_status?: string | null
   last_attempt_error?: string | null
@@ -677,10 +678,13 @@ export type SavedReport = {
   claude_rating?: string | null
   kimi_rating?: string | null
   deepseek_rating?: string | null
+  astra_rating?: string | null
   kimi_price_target?: number | null
   deepseek_price_target?: number | null
+  astra_price_target?: number | null
   kimi_upside_pct?: number | null
   deepseek_upside_pct?: number | null
+  astra_upside_pct?: number | null
   /** Desk style: value | growth | garp | expensive | core */
   stock_style?: string | null
   stock_style_note?: string | null

@@ -59,6 +59,7 @@ function providerFromModel(model?: string): string {
   const m = (model || '').toLowerCase()
   if (m.includes('grok')) return 'grok'
   if (m.includes('deepseek')) return 'deepseek'
+  if (m.includes('astra') || m.includes('gpt-6.3')) return 'astra'
   if (m.includes('kimi')) return 'kimi'
   if (m.includes('claude') || m.includes('opus') || m.includes('sonnet')) return 'claude'
   return 'claude'

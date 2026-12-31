@@ -15,6 +15,7 @@ export const DEFAULT_REPORT_COST: Record<LlmProvider, CostRange> = {
   claude: [0.5, 1.0],
   deepseek: [0.01, 0.05],
   kimi: [0.15, 0.6],
+  astra: [0.56, 1.0],
   local: [0, 0],
 }
 
@@ -23,6 +24,7 @@ export const DEFAULT_AGENTIC_COST: Record<AgentEngine, CostRange> = {
   claude: [0.05, 0.3],
   grok: [0.04, 0.25],
   deepseek: [0.01, 0.08],
+  astra: [0.32, 1.12],
 }
 
 /** Whole-book Portfolio Strategist (Claude Opus 5.6, adaptive thinking, $4 / $20 per MTok) */
@@ -30,6 +32,7 @@ export const DEFAULT_STRATEGIST_COST: Record<AgentEngine, CostRange> = {
   claude: [0.4, 1.2],
   grok: [0.25, 0.8],
   deepseek: [0.05, 0.25],
+  astra: [0.64, 2.0],
 }
 
 export type ModelsCatalog = {
@@ -107,6 +110,7 @@ function parseCatalog(d: ModelsCatalog): CatalogState {
     claude: asRange(est.claude_report, DEFAULT_REPORT_COST.claude),
     deepseek: asRange(est.deepseek_report, DEFAULT_REPORT_COST.deepseek),
     kimi: asRange(est.kimi_report, DEFAULT_REPORT_COST.kimi),
+    astra: asRange(est.astra_report, DEFAULT_REPORT_COST.astra),
     local: [0, 0],
   }
 
@@ -120,11 +124,13 @@ function parseCatalog(d: ModelsCatalog): CatalogState {
     claude: asRange(byA.claude, agenticFlat),
     grok: asRange(byA.grok, DEFAULT_AGENTIC_COST.grok),
     deepseek: asRange(byA.deepseek, DEFAULT_AGENTIC_COST.deepseek),
+    astra: asRange(byA.astra, DEFAULT_AGENTIC_COST.astra),
   }
   const strategist: Record<AgentEngine, CostRange> = {
     claude: asRange(byS.claude, stratFlat),
     grok: asRange(byS.grok, DEFAULT_STRATEGIST_COST.grok),
     deepseek: asRange(byS.deepseek, DEFAULT_STRATEGIST_COST.deepseek),
+    astra: asRange(byS.astra, DEFAULT_STRATEGIST_COST.astra),
   }
 
   return {

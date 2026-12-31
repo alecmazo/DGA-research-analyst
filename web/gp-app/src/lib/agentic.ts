@@ -1,6 +1,6 @@
 import { api, ApiError } from './api'
 
-export type AgentEngine = 'claude' | 'grok' | 'deepseek'
+export type AgentEngine = 'claude' | 'grok' | 'astra' | 'deepseek'
 
 export type AgenticToolCall = {
   tool?: string
@@ -32,13 +32,14 @@ export type AgenticJob = {
 export const AGENT_ENGINES: { id: AgentEngine; label: string; title: string }[] = [
   { id: 'claude', label: 'Claude', title: 'Claude Opus 5.6 · tool-use default' },
   { id: 'grok', label: 'Grok', title: 'Grok 4.7 · reasoning on, live markets' },
+  { id: 'astra', label: 'GPT-Astra', title: 'GPT 6.3 Astra · OpenAI flagship reasoning' },
   { id: 'deepseek', label: 'DeepSeek', title: 'DeepSeek · cheapest agent path' },
 ]
 
 export function loadEngine(key: string, fallback: AgentEngine = 'claude'): AgentEngine {
   try {
     const v = (localStorage.getItem(key) || '').toLowerCase()
-    if (v === 'claude' || v === 'grok' || v === 'deepseek') return v
+    if (v === 'claude' || v === 'grok' || v === 'astra' || v === 'deepseek') return v
   } catch {
     /* ignore */
   }
@@ -56,6 +57,7 @@ export function saveEngine(key: string, eng: AgentEngine) {
 export function engLabel(eng: AgentEngine) {
   if (eng === 'grok') return 'Grok'
   if (eng === 'deepseek') return 'DeepSeek'
+  if (eng === 'astra') return 'GPT-Astra'
   return 'Claude'
 }
 

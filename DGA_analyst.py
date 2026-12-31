@@ -270,6 +270,14 @@ DEEPSEEK_MODEL = (
     or _DEEPSEEK_DEFAULT_MODEL
 )
 
+# GPT 6.3 Astra uses the existing OPENAI_API_KEY. GPT_ASTRA_MODEL is optional.
+ASTRA_MODEL = (
+    (os.environ.get("GPT_ASTRA_MODEL") or "").strip()
+    or "gpt-6.3-astra"
+)
+ASTRA_INPUT_PER_MTOK = 8.0
+ASTRA_OUTPUT_PER_MTOK = 40.0
+
 # Back-compat aliases: VOLUME_* = primary cheap host (Kimi if set, else DeepSeek)
 VOLUME_LLM_API_KEY = KIMI_API_KEY or DEEPSEEK_API_KEY
 VOLUME_LLM_BASE_URL = KIMI_BASE_URL if KIMI_API_KEY else DEEPSEEK_BASE_URL
@@ -306,16 +314,16 @@ MODEL_TASKS: dict[str, dict] = {
     "full_report": {
         "label": "Full equity report (Analyze)",
         "group": "Research",
-        "allowed": ("grok", "claude", "deepseek", "kimi"),
+        "allowed": ("grok", "claude", "astra", "deepseek"),
         "default": "claude",
-        "note": "Analyze starts on Claude Opus 5.6. Opus 5.5 stays selectable in Settings. Grok 4.7 is the second engine. Each run saves its own report column.",
+        "note": "Analyze starts on Claude Opus 5.6. Opus 5.5 stays selectable in Settings. Grok 4.7 and GPT 6.3 Astra are the other research engines. Each run saves its own report column.",
     },
     "compare": {
         "label": "LLM Lab · compare report",
         "group": "Research",
-        "allowed": ("claude", "grok", "deepseek", "kimi"),
+        "allowed": ("claude", "grok", "astra", "deepseek"),
         "default": "claude",
-        "note": "A/B second engine for an existing report (Grok / Claude / DeepSeek / Kimi).",
+        "note": "A/B second engine for an existing report (Grok / Claude / GPT 6.3 Astra / DeepSeek).",
     },
     "podcast_script": {
         "label": "Podcast script (narration engine)",
@@ -351,16 +359,16 @@ MODEL_TASKS: dict[str, dict] = {
     "agentic": {
         "label": "DGA Capital Analyst (agentic Q&A)",
         "group": "Agents",
-        "allowed": ("claude", "grok", "deepseek"),
+        "allowed": ("claude", "grok", "astra", "deepseek"),
         "default": "claude",
-        "note": "Tool-use agent. Default Claude Opus 5.6. Opus 5.5 stays selectable in Settings. Grok 4.7 is the second choice.",
+        "note": "Tool-use agent. Default Claude Opus 5.6. Opus 5.5 stays selectable in Settings. Grok 4.7 and GPT 6.3 Astra are the other choices.",
     },
     "strategist": {
         "label": "Portfolio Strategist",
         "group": "Agents",
-        "allowed": ("claude", "grok", "deepseek"),
+        "allowed": ("claude", "grok", "astra", "deepseek"),
         "default": "claude",
-        "note": "Whole-book IC review and rebalance suggestions. Default Claude Opus 5.6. Opus 5.5 stays selectable in Settings. Grok 4.7 is the second choice.",
+        "note": "Whole-book IC review and rebalance suggestions. Default Claude Opus 5.6. Opus 5.5 stays selectable in Settings. Grok 4.7 and GPT 6.3 Astra are the other choices.",
     },
 }
 # task_id → provider override from Settings (persisted in kv)
@@ -480,6 +488,8 @@ def model_for_provider(provider: str | None) -> str:
         return KIMI_MODEL or VOLUME_LLM_MODEL
     if p == "claude":
         return get_claude_model()
+    if p == "astra":
+        return ASTRA_MODEL
     return GROK_MODEL
 
 
@@ -607,6 +617,18 @@ def _provider_key_set(env_names: tuple[str, ...]) -> bool:
     return False
 
 
+def astra_configured() -> bool:
+    return _provider_key_set(("OPENAI_API_KEY",))
+
+
+def estimate_astra_cost(input_tokens: int, output_tokens: int) -> float:
+    """USD for GPT 6.3 Astra at the standard short-context rate."""
+    return (
+        int(input_tokens or 0) * ASTRA_INPUT_PER_MTOK
+        + int(output_tokens or 0) * ASTRA_OUTPUT_PER_MTOK
+    ) / 1_000_000.0
+
+
 def providers_catalog() -> dict[str, dict]:
     """All wired LLM providers (no secrets) for Settings UI.
 
@@ -621,12 +643,7 @@ def providers_catalog() -> dict[str, dict]:
     except Exception:
         c_in, c_out = (4.0, 20.0)
     claude_label = claude_model_label(c_model)
-    claude_pin = ""
-    if CLAUDE_MODEL_PIN and CLAUDE_MODEL_PIN != c_model:
-        claude_pin = (
-            f"Railway CLAUDE_MODEL is {CLAUDE_MODEL_PIN}. "
-            f"This desk uses {c_model}."
-        )
+    claude_pin = _claude_pin_note(c_model)
     k_in, k_out = volume_rates(KIMI_MODEL)
     d_in, d_out = volume_rates(DEEPSEEK_MODEL)
     return {
@@ -652,6 +669,30 @@ def providers_catalog() -> dict[str, dict]:
             "rates_usd_per_mtok": {"input": c_in, "output": c_out},
             "live_search": False,
             "capabilities": ["reports", "agentic", "podcast"],
+            "note": (
+                "ANTHROPIC_API_KEY authenticates the call. The model id comes "
+                "from the Claude model menu, then Railway CLAUDE_MODEL."
+            ),
+        },
+        "astra": {
+            "id": "astra",
+            "label": "GPT 6.3 Astra (OpenAI)",
+            "model": ASTRA_MODEL,
+            "usage_url": "https://platform.openai.com/usage",
+            "configured": astra_configured(),
+            "key_env": "OPENAI_API_KEY",
+            "rates_usd_per_mtok": {
+                "input": ASTRA_INPUT_PER_MTOK,
+                "output": ASTRA_OUTPUT_PER_MTOK,
+            },
+            "live_search": False,
+            "capabilities": ["reports", "agentic"],
+            "note": (
+                "Flagship reasoning model. 1,050,000 context, 128,000 max output, "
+                "knowledge cutoff May 18, 2026. Standard short-context rates: "
+                "$8 input / $0.40 cached / $40 output per million tokens. "
+                "Uses the existing OPENAI_API_KEY. GPT_ASTRA_MODEL is optional."
+            ),
         },
         "kimi": {
             "id": "kimi",
@@ -834,6 +875,7 @@ def model_routing_status() -> dict:
         "volume_model": VOLUME_LLM_MODEL,
         "kimi_model": KIMI_MODEL,
         "deepseek_model": DEEPSEEK_MODEL,
+        "astra_model": ASTRA_MODEL,
         "agentic_model": get_agentic_model(),
         "grok_effort": get_grok_report_effort(),
         "grok_effort_options": [
@@ -2000,8 +2042,13 @@ def engine_news_addendum(provider: str) -> str:
             "narrate a search, do not say you will search, and do not add events from "
             "memory. If the block says no headlines were attached, write that.\n"
         )
-    if p in ("claude", "kimi", "deepseek"):
-        name = {"claude": "Claude", "kimi": "Kimi", "deepseek": "DeepSeek"}[p]
+    if p in ("claude", "kimi", "deepseek", "astra"):
+        name = {
+            "claude": "Claude",
+            "kimi": "Kimi",
+            "deepseek": "DeepSeek",
+            "astra": "GPT 6.3 Astra",
+        }[p]
         return (
             f"\n\nNEWS COLLECTION — {name}\n"
             f"{name} does not have web search or X search on this call. Do not imitate "
@@ -9221,7 +9268,37 @@ def claude_model_options() -> list[dict]:
     return out
 
 
-CLAUDE_MODEL_PIN = (os.environ.get("CLAUDE_MODEL") or "").strip()
+def _claude_env_pins() -> tuple[str, str]:
+    """Railway env names are case-sensitive. Read both spellings."""
+    upper = (os.environ.get("CLAUDE_MODEL") or "").strip()
+    lower = (os.environ.get("claude_model") or "").strip()
+    return upper, lower
+
+
+def _claude_model_env() -> str:
+    """Prefer CLAUDE_MODEL. Fall back to claude_model when that is the pin."""
+    upper, lower = _claude_env_pins()
+    return upper or lower
+
+
+def _claude_pin_note(live_model: str) -> str:
+    upper, lower = _claude_env_pins()
+    pin = upper or lower
+    if not pin:
+        return "Railway has no CLAUDE_MODEL pin. This desk uses the Settings choice or Opus 5.6."
+    bits = []
+    if upper:
+        bits.append(f"Railway CLAUDE_MODEL is {upper}.")
+    if lower and lower != upper:
+        bits.append(f"Railway claude_model is {lower}.")
+    elif lower and not upper:
+        bits.append(f"Railway claude_model is {lower}.")
+    if pin != live_model:
+        bits.append(f"This desk uses {live_model}.")
+    return " ".join(bits)
+
+
+CLAUDE_MODEL_PIN = _claude_model_env()
 CLAUDE_MODEL = resolve_claude_model(CLAUDE_MODEL_PIN)
 # ↑ Desk model is Claude Opus 5.6 (API id `claude-opus-5-6`, $4 / $20 per MTok).
 # A Railway CLAUDE_MODEL of claude-opus-5-5, claude-opus-5, or an Opus 4 id is ignored.
@@ -9676,6 +9753,119 @@ def _financial_tables_look_degraded(report_md: str) -> bool:
     return False
 
 
+def call_astra(system_prompt: str, user_content: str,
+               model: str | None = None,
+               *,
+               on_delta=None,
+               usage_capture=None,
+               should_cancel=None,
+               max_tokens: int | None = None) -> str:
+    """Call OpenAI GPT 6.3 Astra. Uses OPENAI_API_KEY. No live web search."""
+    from openai import OpenAI
+
+    if not astra_configured():
+        raise RuntimeError(
+            "GPT 6.3 Astra not configured. Set OPENAI_API_KEY on Railway."
+        )
+    mid = (model or ASTRA_MODEL).strip() or ASTRA_MODEL
+    if max_tokens is None:
+        max_tokens = int(os.environ.get("ASTRA_REPORT_MAX_TOKENS") or "32000")
+    max_tokens = max(2048, min(int(max_tokens), 128000))
+    client = OpenAI(
+        api_key=(os.environ.get("OPENAI_API_KEY") or "").strip(),
+        timeout=300.0,
+    )
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_content},
+    ]
+    kwargs: dict = {
+        "model": mid,
+        "messages": messages,
+        "max_completion_tokens": max_tokens,
+        "reasoning_effort": "medium",
+        "stream": True,
+    }
+    print(
+        f"   📡 ASTRA stream start model={mid} max_completion_tokens={max_tokens} "
+        f"sys={len(system_prompt):,} user={len(user_content):,} chars",
+        flush=True,
+    )
+
+    def _consume(stream) -> tuple[list[str], object]:
+        parts: list[str] = []
+        usage_obj = None
+        for chunk in stream:
+            if should_cancel is not None and should_cancel():
+                raise ClaudeCancelled("cancelled during Astra stream")
+            try:
+                u = getattr(chunk, "usage", None)
+                if u is not None:
+                    usage_obj = u
+            except Exception:
+                pass
+            try:
+                choice0 = (chunk.choices or [None])[0]
+            except Exception:
+                choice0 = None
+            if choice0 is None:
+                continue
+            delta = getattr(choice0, "delta", None)
+            piece = getattr(delta, "content", None) if delta is not None else None
+            if piece:
+                parts.append(piece)
+                if on_delta is not None:
+                    try:
+                        on_delta(piece)
+                    except Exception:
+                        pass
+        return parts, usage_obj
+
+    usage_obj = None
+    try:
+        parts, usage_obj = _consume(client.chat.completions.create(**kwargs))
+    except ClaudeCancelled:
+        raise
+    except Exception as exc:
+        msg = str(exc).lower()
+        retry = dict(kwargs)
+        changed = False
+        if "reasoning_effort" in msg or "reasoning" in msg:
+            retry.pop("reasoning_effort", None)
+            changed = True
+        if "max_completion_tokens" in msg or "max_tokens" in msg:
+            retry.pop("max_completion_tokens", None)
+            retry["max_tokens"] = max_tokens
+            changed = True
+        if not changed:
+            raise
+        print(f"⚠️  [call_astra] retry after: {exc!s:.180}", flush=True)
+        parts, usage_obj = _consume(client.chat.completions.create(**retry))
+
+    text = "".join(parts).strip()
+    if usage_capture is not None:
+        try:
+            inp = int(getattr(usage_obj, "prompt_tokens", 0) or 0) if usage_obj else 0
+            out = int(getattr(usage_obj, "completion_tokens", 0) or 0) if usage_obj else 0
+            if not out and text:
+                out = max(1, len(text) // 4)
+            if not inp:
+                inp = max(1, (len(system_prompt) + len(user_content)) // 4)
+            usage_capture({
+                "model": mid,
+                "provider": "astra",
+                "input_tokens": inp,
+                "output_tokens": out,
+                "cached_input_tokens": 0,
+                "cost_usd": estimate_astra_cost(inp, out),
+            })
+        except Exception:
+            pass
+    if not text:
+        raise RuntimeError(f"GPT 6.3 Astra ({mid}) returned empty content")
+    return text
+
+
 def call_llm(provider: str, system_prompt: str, user_content: str,
              *, live_search: bool = False, search_from_date: str | None = None,
              on_delta=None, on_activity=None, usage_capture=None,
@@ -9714,6 +9904,15 @@ def call_llm(provider: str, system_prompt: str, user_content: str,
         return call_claude(system_prompt, user_content, on_delta=on_delta,
                            usage_capture=usage_capture,
                            should_cancel=should_cancel)
+    if p == "astra":
+        if should_cancel is not None and should_cancel():
+            raise ClaudeCancelled("cancelled before LLM call")
+        return call_astra(
+            system_prompt, user_content,
+            on_delta=on_delta,
+            usage_capture=usage_capture,
+            should_cancel=should_cancel,
+        )
     if p in ("kimi", "volume", "deepseek"):
         if should_cancel is not None and should_cancel():
             raise ClaudeCancelled("cancelled before LLM call")
@@ -11725,6 +11924,8 @@ def _analyze_ticker_impl(ticker: str, *, system_prompt: str, generate_gamma: boo
         _model_label = KIMI_MODEL
     elif _prov == "deepseek":
         _model_label = DEEPSEEK_MODEL
+    elif _prov == "astra":
+        _model_label = ASTRA_MODEL
     elif _prov == "local":
         try:
             from api.domains.local_finance_llm import local_model as _resolve_local_model
@@ -11746,7 +11947,7 @@ def _analyze_ticker_impl(ticker: str, *, system_prompt: str, generate_gamma: boo
     # model gets a short note prompt; its Munger section is a second call.
     _search_from = None
     system_prompt = system_prompt or load_system_prompt()
-    if _prov in ("grok", "claude", "kimi", "deepseek"):
+    if _prov in ("grok", "claude", "kimi", "deepseek", "astra"):
         try:
             _heads = free_ticker_catalyst_headlines(ticker, days=90, limit=24)
             _news_blk = format_catalyst_headlines_block(ticker, _heads, days=90)
@@ -11759,7 +11960,7 @@ def _analyze_ticker_impl(ticker: str, *, system_prompt: str, generate_gamma: boo
         except Exception as _ne:
             print(f"   ⚠️  Catalyst headline inject failed: {_ne!s:.120}", flush=True)
         system_prompt = system_prompt.rstrip() + engine_news_addendum(_prov)
-        if _prov in ("grok", "claude"):
+        if _prov in ("grok", "claude", "astra"):
             try:
                 _mung = build_munger_system_appendix()
                 if _mung:

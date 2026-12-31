@@ -27,7 +27,7 @@ type Library = {
   calls?: LibraryFolder[]
 }
 
-type EngineId = 'local' | 'grok' | 'claude' | 'deepseek'
+type EngineId = 'local' | 'grok' | 'claude' | 'astra' | 'deepseek'
 
 const ENGINES: { id: EngineId; label: string; via: string }[] = [
   {
@@ -37,6 +37,7 @@ const ENGINES: { id: EngineId; label: string; via: string }[] = [
   },
   { id: 'grok', label: 'Grok · grok-4.7', via: 'xAI API · grok-4.7' },
   { id: 'claude', label: 'Claude', via: 'Anthropic API' },
+  { id: 'astra', label: 'GPT-Astra', via: 'OpenAI API · gpt-6.3-astra' },
   { id: 'deepseek', label: 'DeepSeek', via: 'DeepSeek API' },
 ]
 

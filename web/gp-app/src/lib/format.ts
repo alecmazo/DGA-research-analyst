@@ -93,6 +93,7 @@ export function printEngineName(providerOrModel?: string | null): string {
   if (m.includes('grok') || m === 'xai') return 'DGA-G'
   if (m.includes('kimi')) return 'Kimi'
   if (m.includes('deepseek')) return 'DeepSeek'
+  if (m.includes('astra') || m.includes('gpt-6.3')) return 'GPT-Astra'
   if (m === 'local' || m.includes('gpt-oss')) return 'local'
   return providerOrModel || ''
 }

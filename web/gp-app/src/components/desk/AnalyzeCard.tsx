@@ -19,14 +19,14 @@ import styles from './deskWidgets.module.css'
 const ENGINES: { id: LlmProvider; label: string; title: string }[] = [
   { id: 'claude', label: 'Claude', title: 'Claude Opus 5.6' },
   { id: 'grok', label: 'Grok', title: 'Grok 4.7' },
+  { id: 'astra', label: 'GPT-Astra', title: 'GPT 6.3 Astra' },
   { id: 'deepseek', label: 'DeepSeek', title: 'DeepSeek' },
-  { id: 'kimi', label: 'Kimi', title: 'Kimi' },
 ]
 
-const STORAGE_KEY = 'dga.hero.engines.v4'
+const STORAGE_KEY = 'dga.hero.engines.v5'
 const ACTIVE_JOB_KEY = 'dga.analyze.active.v1'
 
-const ENGINE_ORDER: LlmProvider[] = ['claude', 'grok', 'kimi', 'deepseek']
+const ENGINE_ORDER: LlmProvider[] = ['claude', 'grok', 'astra', 'deepseek']
 
 function formatRunCost(result: JobStatus['result'] | null | undefined): string {
   if (!result) return ''
@@ -651,7 +651,7 @@ export function AnalyzeCard({
               <button
                 key={e.id}
                 type="button"
-                className={`${styles.engineChip} ${on ? styles.engineChipOn : ''}`}
+                className={`${styles.engineChip} ${styles[`engineChip_${e.id}`] || ''} ${on ? styles.engineChipOn : ''}`}
                 /* pointerdown + flushSync = highlight on press, not on release */
                 onPointerDown={(ev) => {
                   if (ev.button !== 0 || running) return

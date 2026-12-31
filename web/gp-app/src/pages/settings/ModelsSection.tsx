@@ -143,11 +143,12 @@ type VolumeCfg = {
 const PROV_COLORS: Record<string, { bg: string; fg: string; border: string }> = {
   grok: { bg: '#e0f2fe', fg: '#0369a1', border: '#7dd3fc' },
   claude: { bg: '#f3e8ff', fg: '#6b21a8', border: '#d8b4fe' },
+  astra: { bg: '#fef9c3', fg: '#854d0e', border: '#facc15' },
   kimi: { bg: '#dcfce7', fg: '#166534', border: '#86efac' },
   deepseek: { bg: '#e0e7ff', fg: '#3730a3', border: '#a5b4fc' },
 }
 
-const ORDER = ['grok', 'claude', 'kimi', 'deepseek'] as const
+const ORDER = ['grok', 'claude', 'astra', 'kimi', 'deepseek'] as const
 
 function SecFinancialsRow({
   cfg,
@@ -271,24 +272,14 @@ export function ModelsSection() {
   const refresh = useCallback(async () => {
     setErr(null)
     try {
-      let r: Routing | null = null
-      let v: VolumeCfg | null = null
-      try {
-        r = await api<Routing>('/api/config/model-routing')
-      } catch {
-        /* optional mid-deploy */
-      }
-      try {
-        v = await api<VolumeCfg>('/api/config/volume-llm')
-      } catch {
-        /* optional */
-      }
-      try {
-        const a = await api<AutoSettings>('/api/automation/settings')
-        setAuto(a || {})
-      } catch {
-        /* schedule is optional if routing loaded */
-      }
+      const [routingResult, volumeResult] = await Promise.allSettled([
+        api<Routing>('/api/config/model-routing'),
+        api<VolumeCfg>('/api/config/volume-llm'),
+      ])
+      let r: Routing | null =
+        routingResult.status === 'fulfilled' ? routingResult.value : null
+      let v: VolumeCfg | null =
+        volumeResult.status === 'fulfilled' ? volumeResult.value : null
       if (!r && !v) throw new Error('routing + volume endpoints failed')
       if (!r) r = { volume: v || undefined, providers: {}, tasks: [], routes: v?.task_routes || {} }
       if (!v) v = r.volume || {}
@@ -309,6 +300,12 @@ export function ModelsSection() {
           (en ? ' · master ON' : ' · master OFF') +
           (rateTxt ? ` · ${rateTxt}` : ''),
       )
+      try {
+        const a = await api<AutoSettings>('/api/automation/settings')
+        setAuto(a || {})
+      } catch {
+        /* schedule is optional if routing loaded */
+      }
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Could not load model routing')
       setStatus('Could not load model routing')
@@ -422,7 +419,7 @@ export function ModelsSection() {
         set a Pacific time — that is the schedule (no separate Automation card). Market Pulse
         on the Desk is free public headlines (no model). SEC financials run in the
         11:00pm–6:00am PT window ($0 SEC / $0 LLM). Idea Generator is
-        retired. Full reports + Agents: Grok · Claude · DeepSeek.
+        retired. Full reports + Agents: Grok · Claude · GPT 6.3 Astra · DeepSeek.
       </p>
 
       <div className={styles.routeRow}>
@@ -544,6 +541,38 @@ export function ModelsSection() {
               )}
               {p.note && <div className={styles.provSub}>{p.note}</div>}
               {p.pin_note && <div className={styles.provSub}>{p.pin_note}</div>}
+              {id === 'claude' && (
+                <label className={styles.provSub} style={{ display: 'block', marginTop: 8 }}>
+                  Claude model
+                  <select
+                    className={styles.select}
+                    style={{ display: 'block', width: '100%', marginTop: 4, height: 30, fontWeight: 700 }}
+                    value={
+                      routing?.claude_model === 'claude-opus-5-5'
+                        ? 'claude-opus-5-5'
+                        : 'claude-opus-5-6'
+                    }
+                    disabled={busy}
+                    aria-label="Claude model on the Claude card"
+                    onChange={(e) => void setRoutingConfig({ claude_model: e.target.value })}
+                  >
+                    {(routing?.claude_model_options?.length
+                      ? routing.claude_model_options
+                      : [
+                          { id: 'claude-opus-5-6', label: 'Claude Opus 5.6', rates_usd_per_mtok: { input: 4, output: 20 } },
+                          { id: 'claude-opus-5-5', label: 'Claude Opus 5.5', rates_usd_per_mtok: { input: 4, output: 20 } },
+                        ]
+                    ).map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label || opt.id}
+                        {opt.rates_usd_per_mtok?.input != null
+                          ? ` · $${Number(opt.rates_usd_per_mtok.input).toFixed(0)} / $${Number(opt.rates_usd_per_mtok.output ?? 0).toFixed(0)}`
+                          : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {p.usage_url && (
                 <a
                   className={styles.provLink}
@@ -706,9 +735,10 @@ export function ModelsSection() {
       <div className={styles.help}>
         Keys (separate providers): <code>XAI_API_KEY</code>, <code>ANTHROPIC_API_KEY</code>,{' '}
         <code>KIMI_API_KEY</code> (Moonshot · <strong>Kimi K3</strong>),{' '}
-        <code>DEEPSEEK_API_KEY</code>. Optional: <code>GROK_MODEL</code>, <code>CLAUDE_MODEL</code>,{' '}
+        <code>DEEPSEEK_API_KEY</code>, <code>OPENAI_API_KEY</code> (GPT 6.3 Astra). Optional:{' '}
+        <code>GROK_MODEL</code>, <code>CLAUDE_MODEL</code>, <code>GPT_ASTRA_MODEL</code>,{' '}
         <code>KIMI_MODEL</code>, <code>AGENTIC_MODEL</code>. <strong>Kimi K3 ≠ DeepSeek</strong>.
-        Agents / full reports: Grok · Claude · DeepSeek only (Kimi desk/podcast only).
+        Agents / full reports: Grok · Claude · GPT 6.3 Astra · DeepSeek. Kimi stays on desk and podcast jobs.
       </div>
     </CollapsibleCard>
   )

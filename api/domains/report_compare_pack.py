@@ -21,6 +21,7 @@ _FRONTIER = (
     ("claude", "Claude", "report_md_claude", "claude_generated_at", "claude_rating", "claude_price_target", "claude_upside_pct"),
     ("kimi", "Kimi", "report_md_kimi", "kimi_generated_at", "kimi_rating", "kimi_price_target", "kimi_upside_pct"),
     ("deepseek", "DeepSeek", "report_md_deepseek", "deepseek_generated_at", "deepseek_rating", "deepseek_price_target", "deepseek_upside_pct"),
+    ("astra", "GPT-Astra", "report_md_astra", "astra_generated_at", "astra_rating", "astra_price_target", "astra_upside_pct"),
 )
 
 _DISK = {
@@ -28,6 +29,7 @@ _DISK = {
     "report_md_claude": "_claude",
     "report_md_kimi": "_kimi",
     "report_md_deepseek": "_deepseek",
+    "report_md_astra": "_astra",
     "report_md_local": "_local",
 }
 
