@@ -1912,6 +1912,9 @@ class JobStatus(BaseModel):
     # while status='running'. Frontend uses this to drive a real progress bar
     # instead of simulated step transitions.
     progress: dict | None = None
+    # Per-engine bars: {grok: {status, pct, step, stage, stage_label, label}}
+    engine_progress: dict | None = None
+    providers: dict | None = None
     # Ordered step log for the live run. Each line is one pipeline checkpoint.
     trace: list | None = None
     warning: str | None = None
@@ -7590,6 +7593,18 @@ def _persist_analysis_text(
             return False, 0
     except Exception:
         pass
+    try:
+        gap = analyst.report_save_gap(text, provider)
+    except Exception:
+        gap = None
+    if gap:
+        print(
+            f"❌ [persist] refusing incomplete {ticker}/{provider} "
+            f"({len(text):,} chars): {gap}",
+            flush=True,
+        )
+        _stamp_report_tail(ticker, provider, text)
+        return False, len(text)
 
     # Hydrate disk file if it's not there (subsequent flows + Compare reruns
     # that use reuse_user_msg=True depend on the file)
@@ -7802,7 +7817,7 @@ def _kick_munger_index(tickers: list[str]) -> None:
 def _stamp_report_tail(ticker: str, provider: str, text: str) -> None:
     """A saved report that stops before the verdict is not a finished run."""
     try:
-        gap = analyst.report_tail_gap(text, provider)
+        gap = analyst.report_save_gap(text, provider)
     except Exception:
         return
     if not gap:
@@ -8040,6 +8055,80 @@ def _gamma_from_saved_claude(ticker: str) -> str | None:
     return url
 
 
+def _analyze_stage(step: str, label: str = "") -> tuple[str, str]:
+    """Map a pipeline checkpoint to the stage name shown on the engine bar."""
+    s = f"{step or ''} {label or ''}".lower()
+    if "incomplete" in s or "fail" in s:
+        return "failed", "Failed"
+    if step in ("done",) or "report ready" in s or s.strip() == "ready":
+        return "done", "Ready"
+    if "upload" in s or "dropbox" in s or "drive" in s:
+        return "upload", "Upload"
+    if "gamma" in s or "deck" in s or "slide" in s:
+        return "deck", "Slides"
+    if "render" in s or "word" in s or "docx" in s:
+        return "word", "Word"
+    if (
+        step in ("grok", "claude", "kimi", "deepseek", "local", "llm", "write")
+        or "writing" in s
+        or "generating" in s
+        or "analyzing" in s
+        or "continuation" in s
+    ):
+        return "write", "Writing"
+    if "market" in s:
+        return "market", "Market"
+    if "financial" in s:
+        return "financials", "Financials"
+    if "sec" in s or "filing" in s:
+        return "filings", "SEC filings"
+    if "queue" in s or "start" in s:
+        return "filings", "SEC filings"
+    return "write", "Writing"
+
+
+def _engine_progress_pct(engines: dict) -> float:
+    rows = [v for v in (engines or {}).values() if isinstance(v, dict)]
+    if not rows:
+        return 0.0
+    total = 0.0
+    for row in rows:
+        try:
+            total += max(0.0, min(1.0, float(row.get("pct") or 0.0)))
+        except (TypeError, ValueError):
+            pass
+    return round(total / len(rows), 3)
+
+
+def _set_engine_progress(job_id: str, provider: str, *, status: str,
+                         pct: float, step: str, label: str) -> None:
+    stage, stage_label = _analyze_stage(step, label)
+    if status == "done":
+        stage, stage_label, pct = "done", "Ready", 1.0
+    elif status == "failed":
+        stage, stage_label = "failed", "Failed"
+    elif status == "queued":
+        stage, stage_label, pct = "queued", "Queued", 0.0
+    with _jobs_lock:
+        j = _jobs.get(job_id)
+        if not j:
+            return
+        engines = j.setdefault("engine_progress", {})
+        prev = engines.get(provider) or {}
+        if status == "failed" and prev.get("stage") and prev.get("stage") != "failed":
+            stage = prev.get("stage")
+            stage_label = prev.get("stage_label") or stage_label
+        engines[provider] = {
+            "status": status,
+            "pct": max(0.0, min(1.0, float(pct))),
+            "step": step,
+            "stage": stage,
+            "stage_label": stage_label,
+            "label": label,
+        }
+        j["engine_progress"] = engines
+
+
 def _run_analysis(job_id: str, ticker: str, generate_gamma: bool,
                   llm_provider: str = "grok", *, finalize: bool = True,
                   local_model: str | None = None) -> bool:
@@ -8074,6 +8163,12 @@ def _run_analysis(job_id: str, ticker: str, generate_gamma: bool,
         _jobs[job_id]["progress"] = {"step": "queued", "pct": 0.0,
                                       "label": f"Starting {provider.title()}…"}
         _jobs[job_id]["llm_provider"] = provider
+        engines = _jobs[job_id].setdefault("engine_progress", {})
+        engines[provider] = {
+            "status": "running", "pct": 0.0, "step": "queued",
+            "stage": "filings", "stage_label": "SEC filings",
+            "label": f"Starting {provider.title()}…",
+        }
     try:
         _db_record_attempt_start(ticker)
     except Exception:
@@ -8083,6 +8178,10 @@ def _run_analysis(job_id: str, ticker: str, generate_gamma: bool,
     # Wrapped so a slow lock acquisition can't slow down the analysis itself.
     def _record_progress(step: str, pct: float, label: str) -> None:
         now = time.time()
+        stage, stage_label = _analyze_stage(step, label)
+        # The writer still emits step "grok" for every engine. Name the engine
+        # that is actually running so Claude is not logged as Grok.
+        trace_step = provider if step == "grok" else step
         with _jobs_lock:
             j = _jobs.get(job_id)
             if not j:
@@ -8094,13 +8193,15 @@ def _run_analysis(job_id: str, ticker: str, generate_gamma: bool,
             elapsed = max(0, int(now - t0))
             line = {
                 "elapsed_s": elapsed,
-                "step": step,
+                "step": trace_step,
                 "pct": round(float(pct), 3),
                 "label": label,
+                "engine": provider,
+                "stage": stage,
             }
             trace = j.setdefault("trace", [])
             prev = trace[-1] if trace else None
-            if not prev or prev.get("step") != step or prev.get("label") != label:
+            if not prev or prev.get("step") != trace_step or prev.get("label") != label:
                 trace.append(line)
                 if len(trace) > 80:
                     del trace[:-80]
@@ -8108,11 +8209,25 @@ def _run_analysis(job_id: str, ticker: str, generate_gamma: bool,
                 print(
                     f"[analyze {j.get('ticker') or '?'}] "
                     f"+{mm}:{ss:02d} {int(round(float(pct) * 100)):>3}% "
-                    f"{step} — {label}",
+                    f"{provider}/{stage_label} — {label}",
                     flush=True,
                 )
+            engines = j.setdefault("engine_progress", {})
+            engines[provider] = {
+                "status": "running",
+                "pct": max(0.0, min(1.0, float(pct))),
+                "step": trace_step,
+                "stage": stage,
+                "stage_label": stage_label,
+                "label": label,
+                "elapsed_s": elapsed,
+            }
+            j["engine_progress"] = engines
             j["progress"] = {
-                "step": step, "pct": pct, "label": label, "elapsed_s": elapsed,
+                "step": trace_step,
+                "pct": _engine_progress_pct(engines),
+                "label": f"{provider.title()} · {stage_label} · {label}",
+                "elapsed_s": elapsed,
             }
 
     # Run the analysis. We capture exceptions defensively so the persist
@@ -8230,6 +8345,22 @@ def _run_analysis(job_id: str, ticker: str, generate_gamma: bool,
             except Exception:
                 pass
     if finalize:
+        with _jobs_lock:
+            prev_pct = float(
+                (((_jobs.get(job_id) or {}).get("engine_progress") or {})
+                 .get(provider) or {}).get("pct") or 0.0
+            )
+        _set_engine_progress(
+            job_id, provider,
+            status="done" if ok_run and persisted else "failed",
+            pct=1.0 if ok_run and persisted else prev_pct,
+            step="done" if ok_run and persisted else "failed",
+            label=(
+                "Ready" if ok_run and persisted
+                else str((result or {}).get("error") or "Report was not saved")[:180]
+            ),
+        )
+    if finalize:
         # Only a saved, ok report erases the log. A warning or a timeout keeps it.
         clean = bool(persisted and isinstance(result, dict) and result.get("ok"))
         _analyze_auto_ticket(
@@ -8298,6 +8429,14 @@ def _run_analysis_multi(job_id: str, ticker: str, generate_gamma: bool,
             _jobs[job_id]["status"] = "running"
             _jobs[job_id]["llm_provider"] = "+".join(providers)
             _jobs[job_id]["providers"] = dict(statuses)
+            _jobs[job_id]["engine_progress"] = {
+                p: {
+                    "status": "queued", "pct": 0.0, "step": "queued",
+                    "stage": "queued", "stage_label": "Queued",
+                    "label": "Queued",
+                }
+                for p in providers
+            }
             _jobs[job_id]["progress"] = {
                 "step": "queued", "pct": 0.0,
                 "label": f"Starting {providers[0]} (1/{n})…",
@@ -8315,9 +8454,15 @@ def _run_analysis_multi(job_id: str, ticker: str, generate_gamma: bool,
                 return
             statuses[p] = "running"
             _jobs[job_id]["providers"] = dict(statuses)
+            engines = _jobs[job_id].setdefault("engine_progress", {})
+            engines[p] = {
+                "status": "running", "pct": 0.02, "step": p,
+                "stage": "filings", "stage_label": "SEC filings",
+                "label": f"{p} starting ({i + 1}/{n})",
+            }
             _jobs[job_id]["progress"] = {
-                "step": p, "pct": i / max(n, 1),
-                "label": f"{p} writing… ({i + 1}/{n})",
+                "step": p, "pct": _engine_progress_pct(engines),
+                "label": f"{p} · SEC filings ({i + 1}/{n})",
             }
         ok = _run_analysis(
             job_id, ticker,
@@ -8327,6 +8472,21 @@ def _run_analysis_multi(job_id: str, ticker: str, generate_gamma: bool,
         statuses[p] = "done" if ok else "failed"
         any_ok = any_ok or ok
         with _jobs_lock:
+            j = _jobs.get(job_id) or {}
+            prev = ((j.get("engine_progress") or {}).get(p) or {})
+            fail_label = (
+                (j.get("progress") or {}).get("label")
+                or prev.get("label")
+                or f"{p} failed"
+            )
+        _set_engine_progress(
+            job_id, p,
+            status="done" if ok else "failed",
+            pct=1.0 if ok else float(prev.get("pct") or 0.0),
+            step="done" if ok else "failed",
+            label="Ready" if ok else "Failed",
+        )
+        with _jobs_lock:
             if job_id in _jobs:
                 _jobs[job_id]["providers"] = dict(statuses)
     failed = [p for p, s in statuses.items() if s != "done"]
@@ -8335,6 +8495,7 @@ def _run_analysis_multi(job_id: str, ticker: str, generate_gamma: bool,
         if not _jobs.get(job_id):
             return
         _jobs[job_id]["status"] = "done" if any_ok else "failed"
+        _jobs[job_id]["llm_provider"] = "+".join(providers)
         _jobs[job_id]["progress"] = {
             "step": "done", "pct": 1.0,
             "label": (
@@ -9478,7 +9639,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui905-20261229-snapshot-street"
+WEB_BUILD_VERSION = "ui906-20261231-analyze-progress"
 
 
 @app.get("/api/build")

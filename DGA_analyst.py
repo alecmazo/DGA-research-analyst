@@ -8268,6 +8268,20 @@ def report_tail_gap(text: str | None, provider: str = "grok") -> str | None:
     return None
 
 
+def report_save_gap(text: str | None, provider: str = "grok") -> str | None:
+    """Why this draft must not replace the saved note. None when it can be saved.
+
+    A cover plus thesis continuity is longer than 800 characters, so the tail
+    check alone used to let a stub overwrite a full Claude note.
+    """
+    t = str(text or "").strip()
+    prov = (provider or "grok").lower().strip()
+    floor = 8000 if prov in ("grok", "claude") else 2000
+    if len(t) < floor:
+        return "report too short to save"
+    return report_tail_gap(t, prov)
+
+
 def looks_like_unfinished_report(text: str | None) -> bool:
     """True when the model announced a search and never wrote the report.
 
@@ -8881,10 +8895,10 @@ def call_grok(system_prompt: str, user_content: str,
     # grok-4.7 cannot turn reasoning off. Normal = API medium.
     # Settings → Models overrides this. Low is faster; high thinks longer.
     effort = get_grok_report_effort()
-    # A full note with the Munger tail runs past 12k tokens. TGT's Claude
-    # note was 48k characters; the old 12k cap cut Grok off before the end.
-    max_out = int(os.environ.get("GROK_REPORT_MAX_TOKENS") or "20000")
-    max_out = max(4000, min(max_out, 20000))
+    # A full note with the Munger tail runs past 12k tokens. Reasoning tokens
+    # count against the same cap, so 20k cut PLTR off before section 8.5.
+    max_out = int(os.environ.get("GROK_REPORT_MAX_TOKENS") or "48000")
+    max_out = max(4000, min(max_out, 64000))
     # A full filing can reason for several minutes before the first report
     # word. Switching earlier than that threw away a finished note. Past this
     # wait we start a short write instead of showing a failure.
@@ -9075,10 +9089,12 @@ CLAUDE_MODEL = resolve_claude_model(CLAUDE_MODEL_PIN)
 #     medium effort (benchmark: ~15s vs ~25s plain on a brief; multiplies on
 #     full dossiers). Agentic tool-use keeps adaptive thinking separately.
 # Env knobs (no redeploy of defaults needed if set on Railway):
-#   CLAUDE_REPORT_MAX_TOKENS=28000
+#   CLAUDE_REPORT_MAX_TOKENS=64000
 #   CLAUDE_REPORT_EFFORT=medium|low|high
 #   CLAUDE_REPORT_THINKING=disabled|adaptive
-CLAUDE_REPORT_MAX_TOKENS = int(os.environ.get("CLAUDE_REPORT_MAX_TOKENS") or "28000")
+# Opus 5.5 keeps adaptive thinking on, and those tokens share max_tokens
+# with the report. 28k left PLTR with a cover and no Munger section.
+CLAUDE_REPORT_MAX_TOKENS = int(os.environ.get("CLAUDE_REPORT_MAX_TOKENS") or "64000")
 CLAUDE_REPORT_EFFORT = (os.environ.get("CLAUDE_REPORT_EFFORT") or "medium").strip().lower()
 CLAUDE_REPORT_THINKING = (os.environ.get("CLAUDE_REPORT_THINKING") or "disabled").strip().lower()
 
@@ -9405,12 +9421,15 @@ def call_claude(system_prompt: str, user_content: str,
                     text = harvested
                     chunks = [harvested]
 
-            if not text and stop_reason == "max_tokens" and _empty_budget_retries < 1:
-                # Opus 5 spent the whole budget on thinking — bump and retry once.
+            short_cutoff = bool(text) and len(text.strip()) < 8000
+            if stop_reason == "max_tokens" and _empty_budget_retries < 1 and (not text or short_cutoff):
+                # Opus 5.5 thinking shares max_tokens with the report. An empty
+                # or cover-only answer means the budget ran out before the note.
                 _empty_budget_retries += 1
-                new_cap = min(64000, max(max_tokens * 2, 48000))
-                print(f"⚠️  [call_claude] empty text with stop=max_tokens "
-                      f"(budget={max_tokens}); retrying with max_tokens={new_cap}",
+                new_cap = min(128000, max(max_tokens * 2, 96000))
+                print(f"⚠️  [call_claude] short text with stop=max_tokens "
+                      f"(budget={max_tokens}, chars={len(text or ''):,}); "
+                      f"retrying with max_tokens={new_cap}",
                       flush=True)
                 max_tokens = new_cap
                 continue
@@ -11739,6 +11758,43 @@ def _analyze_ticker_impl(ticker: str, *, system_prompt: str, generate_gamma: boo
         except Exception as exc:
             result["error"] = f"{_prov.title()}: {exc}"
             return result
+
+    # A cover-only draft is not a cutoff in the middle of the note. Asking
+    # only for the Munger tail leaves the body missing, and that stub used
+    # to overwrite the saved report.
+    if isinstance(report_text, str) and 0 < len(report_text.strip()) < 8000:
+        print(
+            f"   ⚠️  {ticker}: draft is only {len(report_text):,} chars — "
+            "writing the full report again",
+            flush=True,
+        )
+        _ck()
+        _emit_progress(on_progress, "grok", 0.52,
+                       f"{_prov.title()} — writing the full report")
+        try:
+            rewritten = call_llm_with_heartbeat(
+                _prov, system_prompt,
+                user_msg + (
+                    "\n\nThe previous answer stopped after the cover. "
+                    "Write the full DGA markdown report now, including every "
+                    "section through 8.5.7. Do not stop after the header."
+                ),
+                live_search=False,
+                on_delta=on_delta,
+                usage_capture=_bill,
+                should_cancel=should_cancel,
+                on_progress=on_progress,
+                progress_step="grok",
+                progress_base=0.52,
+                progress_cap=0.82,
+                local_model=local_model if _prov == "local" else None,
+            )
+            if rewritten and len(rewritten.strip()) > len(report_text.strip()):
+                report_text = rewritten
+        except ClaudeCancelled:
+            raise
+        except Exception as exc:
+            print(f"   ⚠️  {ticker}: full rewrite failed: {exc!s:.160}", flush=True)
 
     def _continue_report(plan: dict) -> str | None:
         tail = (report_text or "")[-7000:]

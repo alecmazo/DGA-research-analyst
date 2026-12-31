@@ -21,6 +21,7 @@
   box-shadow: none !important;
   height: 100%;
   min-height: 0;
+  overflow: auto;
 }
 
 .reportsEmbed {
@@ -168,6 +169,65 @@
   background: linear-gradient(90deg, var(--brand-500), var(--brand-300));
   transition: width 0.35s ease;
   border-radius: 2px;
+}
+
+.heroProgFillFail {
+  background: linear-gradient(90deg, #b45353, #e8a0a0);
+}
+
+.engineBars {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.engineBar {
+  padding: 8px 8px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.engineBarName {
+  flex: 0 0 auto;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #fff;
+}
+
+.stageList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stageWait,
+.stageDone,
+.stageOn,
+.stageFail {
+  font-size: 10px;
+  letter-spacing: 0.02em;
+}
+
+.stageWait {
+  color: rgba(255, 255, 255, 0.38);
+}
+
+.stageDone {
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.stageOn {
+  color: var(--brand-300, #84cce3);
+  font-weight: 700;
+}
+
+.stageFail {
+  color: #f0b4b4;
+  font-weight: 700;
 }
 
 .heroHint {

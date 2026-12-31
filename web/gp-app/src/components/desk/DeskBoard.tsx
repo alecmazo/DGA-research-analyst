@@ -59,7 +59,7 @@ const DEFAULT_LAYOUT: DeskLayoutMap = {
   owned: { x: 0, y: 376, w: 400, h: 220 },
   reports: { x: 416, y: 0, w: 370, h: 440 },
   analyst: { x: 802, y: 0, w: 370, h: 248 },
-  analyze: { x: 802, y: 264, w: 370, h: 176 },
+  analyze: { x: 802, y: 264, w: 370, h: 420 },
   pulse: { x: 0, y: 612, w: 281, h: 280, collapsed: true },
   mpulse: { x: 297, y: 612, w: 281, h: 400, collapsed: true },
   movers: { x: 594, y: 612, w: 281, h: 420, collapsed: true },
@@ -291,6 +291,7 @@ export function DeskBoard({
   refreshBusy,
 }: Props) {
   const [layout, setLayout] = useState<DeskLayoutMap>(() => loadLayout())
+  const [analyzeTall, setAnalyzeTall] = useState(false)
   const boardRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<{
     id: CardId
@@ -300,6 +301,14 @@ export function DeskBoard({
     orig: CardLayout
   } | null>(null)
   const [zTop, setZTop] = useState<CardId | null>(null)
+
+  useEffect(() => {
+    const onProg = (ev: Event) => {
+      setAnalyzeTall(Boolean((ev as CustomEvent).detail))
+    }
+    window.addEventListener('dga-analyze-progress', onProg)
+    return () => window.removeEventListener('dga-analyze-progress', onProg)
+  }, [])
 
   const persist = useCallback((next: DeskLayoutMap) => {
     setLayout(next)
@@ -496,7 +505,11 @@ export function DeskBoard({
         {cards.map((card) => {
           const L = layout[card.id] || DEFAULT_LAYOUT[card.id]
           const collapsed = !!L.collapsed
-          const h = collapsed ? COLLAPSED_H : L.h
+          const h = collapsed
+            ? COLLAPSED_H
+            : card.id === 'analyze' && analyzeTall
+              ? Math.max(L.h, 420)
+              : L.h
           return (
             <section
               key={card.id}

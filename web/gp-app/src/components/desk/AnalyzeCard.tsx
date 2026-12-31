@@ -3,9 +3,8 @@ import { flushSync } from 'react-dom'
 import { Button } from '@/components/ui/Button'
 import { api, type JobStatus, type LlmProvider } from '@/lib/api'
 import { pollJob } from '@/lib/jobs'
-import { openReportWindow, preopenReportWindow } from '@/lib/openWindows'
+import { ANALYZE_STAGES, analyzeStageIndex } from '@/lib/analyzeSteps'
 import { delayAfterWatchlist } from '@/lib/deskBoot'
-import { AnalysisScene } from '@/components/ui/AnalysisScene'
 import { useAnalysisScene } from '@/hooks/useAnalysisScene'
 import { inferSceneEngine, type SceneEngine } from '@/lib/analysisScene'
 import {
@@ -165,6 +164,9 @@ export function AnalyzeCard({
   const [progPct, setProgPct] = useState<number | null>(null)
   const [progLbl, setProgLbl] = useState('')
   const [progStep, setProgStep] = useState('')
+  const [engineBars, setEngineBars] = useState<
+    { id: LlmProvider; status: string; pct: number; stage: string; stageLabel: string; label: string }[]
+  >([])
   const [trace, setTrace] = useState<string[]>([])
   const [showProg, setShowProg] = useState(false)
   const [activeJobId, setActiveJobId] = useState<string | null>(null)
@@ -189,6 +191,13 @@ export function AnalyzeCard({
       /* ignore */
     }
   }, [engines])
+
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('dga-analyze-progress', { detail: showProg }))
+    return () => {
+      window.dispatchEvent(new CustomEvent('dga-analyze-progress', { detail: false }))
+    }
+  }, [showProg])
 
   /** Instant toggle — flushSync so highlight paints before the next frame. */
   const toggleEngine = (id: LlmProvider) => {
@@ -236,7 +245,6 @@ export function AnalyzeCard({
       tk: string,
       ordered: LlmProvider[],
       resumed: boolean,
-      reserved?: Record<string, Window | null>,
     ) => {
       pollAbort.current?.abort()
       const ac = new AbortController()
@@ -264,6 +272,30 @@ export function AnalyzeCard({
               setProgPct(pctInt == null ? null : Math.min(99, pctInt))
               setProgLbl(lbl || '…')
               setProgStep(String(job?.progress?.step || ''))
+              const bars = ordered.map((id) => {
+                const row = job.engine_progress?.[id]
+                const status = String(row?.status || job.providers?.[id] || 'queued')
+                const pctRaw = row?.pct
+                const pct =
+                  pctRaw != null && !Number.isNaN(Number(pctRaw))
+                    ? Math.max(0, Math.min(100, Math.round(Number(pctRaw) * 100)))
+                    : status === 'done'
+                      ? 100
+                      : 0
+                return {
+                  id,
+                  status,
+                  pct: status === 'done' ? 100 : Math.min(99, pct),
+                  stage: String(row?.stage || (status === 'queued' ? 'queued' : 'filings')),
+                  stageLabel: String(
+                    row?.stage_label || (status === 'queued' ? 'Queued' : 'SEC filings'),
+                  ),
+                  label: String(row?.label || (status === 'queued' ? 'Queued' : 'Starting…')),
+                }
+              })
+              setEngineBars(bars)
+              const active = bars.find((b) => b.status === 'running') || bars.find((b) => b.status !== 'done')
+              if (active) setSceneEngine(active.id)
               const lines = (job.trace || []).slice(-16).map((row) => {
                 const sec = Math.max(0, Number(row.elapsed_s) || 0)
                 const mm = Math.floor(sec / 60)
@@ -272,19 +304,20 @@ export function AnalyzeCard({
                 return `${mm}:${ss}  ${pct}  ${row.step || ''}  ${row.label || ''}`.trim()
               })
               if (lines.length) setTrace(lines)
-              setSceneEngine(
-                inferSceneEngine(
-                  job?.progress?.step || job?.llm_provider || lbl,
-                  ordered[0] || 'grok',
-                ),
-              )
+              if (!active) {
+                setSceneEngine(
+                  inferSceneEngine(
+                    job?.progress?.step || job?.llm_provider || lbl,
+                    ordered[0] || 'grok',
+                  ),
+                )
+              }
             },
           },
           1500,
           ac.signal,
         )
         if (outcome.status === 'aborted' || ac.signal.aborted) {
-          for (const win of Object.values(reserved || {})) win?.close()
           return
         }
 
@@ -293,17 +326,33 @@ export function AnalyzeCard({
         onComplete?.()
 
         const spent = formatRunCost(outcome.result)
-        setProgPct(100)
-        setProgLbl(spent ? spent.slice(3) : 'Complete')
-        setProgStep('done')
-        setTimeout(() => setShowProg(false), 4000)
+        const failedRun = outcome.status === 'failed' || outcome.status === 'canceled' || outcome.status === 'cancelled'
+        setProgPct(failedRun ? null : 100)
+        setProgLbl(failedRun ? (outcome.error || 'Analyze failed') : (spent ? spent.slice(3) : 'Complete'))
+        setProgStep(failedRun ? 'failed' : 'done')
+        const finalBars = ordered.map((id) => {
+          const row = outcome.engine_progress?.[id]
+          const status = String(
+            row?.status ||
+              ((outcome.result?.providers || {}) as Record<string, string>)[id] ||
+              (outcome.status === 'done' ? 'done' : 'failed'),
+          )
+          const ok = status === 'done'
+          return {
+            id,
+            status: ok ? 'done' : status === 'canceled' || status === 'cancelled' ? 'canceled' : 'failed',
+            pct: ok ? 100 : Math.max(0, Math.min(99, Math.round(Number(row?.pct || 0) * 100))),
+            stage: ok ? 'done' : String(row?.stage || 'failed'),
+            stageLabel: ok ? 'Ready' : String(row?.stage_label || 'Failed'),
+            label: ok ? 'Ready' : String(row?.label || outcome.error || 'Not saved'),
+          }
+        })
+        setEngineBars(finalBars)
 
         if (outcome.status === 'canceled' || outcome.status === 'cancelled') {
-          for (const win of Object.values(reserved || {})) win?.close()
           setHintTone('mid')
           setHint('Canceled — any finished engines were saved to Saved Reports.')
         } else if (outcome.status === 'failed') {
-          for (const win of Object.values(reserved || {})) win?.close()
           setHintTone('err')
           setHint(
             `Error: ${outcome.error || outcome.detail || 'analysis failed'}${spent}`,
@@ -327,20 +376,10 @@ export function AnalyzeCard({
           setHint(
             `${okN ? `✅ ${okN} report${okN > 1 ? 's' : ''} saved` : '❌ none saved'}${
               failN ? ` · ${failN} failed${failNames.length ? ` (${failNames.join(', ')})` : ''}` : ''
-            }${spent} — see Saved Reports${
+            }${spent} — open a saved report from Saved Reports${
               warn && failN ? ` · ${String(warn).slice(0, 140)}` : ''
             }`,
           )
-          const opened = names.length
-            ? names.filter((k) => provs[k] === 'done')
-            : outcome.status === 'done'
-              ? ordered
-              : []
-          const openedSet = new Set(opened)
-          for (const engine of ordered) {
-            if (!openedSet.has(engine)) reserved?.[engine]?.close()
-          }
-          for (const engine of opened) openReportWindow(tk, engine)
         }
       } catch (e) {
         if (ac.signal.aborted) return
@@ -386,8 +425,16 @@ export function AnalyzeCard({
     )
     setRunning(true)
     setShowProg(true)
-    const reserved: Record<string, Window | null> = {}
-    for (const engine of ordered) reserved[engine] = preopenReportWindow(tk, engine)
+    setEngineBars(
+      ordered.map((id) => ({
+        id,
+        status: 'queued',
+        pct: 0,
+        stage: 'queued',
+        stageLabel: 'Queued',
+        label: 'Queued',
+      })),
+    )
 
     try {
       setSceneEngine(ordered[0] || 'grok')
@@ -403,9 +450,8 @@ export function AnalyzeCard({
       const jobId = job.job_id
       if (!jobId) throw new Error('No job_id from analyze')
       onStart?.()
-      await followJob(jobId, tk, ordered, false, reserved)
+      await followJob(jobId, tk, ordered, false)
     } catch (e) {
-      for (const win of Object.values(reserved)) win?.close()
       following.current = false
       clearActiveJob()
       setShowProg(false)
@@ -521,25 +567,61 @@ export function AnalyzeCard({
 
       {showProg && (
         <div className={styles.heroProg}>
-          <AnalysisScene
-            size="card"
-            step={progStep}
-            engine={sceneEngine}
-            label={progLbl || 'Queued…'}
-            meta={progPct == null ? undefined : `${progPct}%`}
-          />
-          <div className={styles.heroProgHead}>
-            <span className={styles.heroProgDot} />
-            <span className={styles.heroProgLbl}>{progLbl || 'Queued…'}</span>
-            <span className={styles.heroProgPct}>
-              {progPct == null ? '' : `${progPct}%`}
-            </span>
-          </div>
-          <div className={styles.heroProgTrack}>
-            <div
-              className={styles.heroProgFill}
-              style={{ width: `${progPct == null ? 6 : Math.max(4, Math.min(100, progPct))}%` }}
-            />
+          <div className={styles.engineBars}>
+            {(engineBars.length
+              ? engineBars
+              : engines.map((id) => ({
+                  id,
+                  status: 'queued',
+                  pct: 0,
+                  stage: 'queued',
+                  stageLabel: 'Queued',
+                  label: progLbl || 'Queued',
+                }))
+            ).map((bar) => {
+              const stageIdx = analyzeStageIndex(bar.stage)
+              const failed = bar.status === 'failed'
+              return (
+                <div key={bar.id} className={styles.engineBar}>
+                  <div className={styles.heroProgHead}>
+                    <span className={styles.engineBarName}>{bar.id}</span>
+                    <span className={styles.heroProgLbl}>
+                      {failed ? `Failed · ${bar.stageLabel}` : bar.stageLabel}
+                      {!failed && bar.label && bar.label !== bar.stageLabel ? ` · ${bar.label}` : ''}
+                    </span>
+                    <span className={styles.heroProgPct}>{`${bar.pct}%`}</span>
+                  </div>
+                  <div className={styles.heroProgTrack}>
+                    <div
+                      className={`${styles.heroProgFill} ${failed ? styles.heroProgFillFail : ''}`}
+                      style={{ width: `${Math.max(bar.pct > 0 ? 4 : 0, Math.min(100, bar.pct))}%` }}
+                    />
+                  </div>
+                  <ol className={styles.stageList}>
+                    {ANALYZE_STAGES.map((stage, idx) => {
+                      const done = bar.status === 'done' || (stageIdx >= 0 && idx < stageIdx)
+                      const current = !failed && bar.status !== 'done' && stage.id === bar.stage
+                      return (
+                        <li
+                          key={stage.id}
+                          className={
+                            failed && stage.id === bar.stage
+                              ? styles.stageFail
+                              : current
+                                ? styles.stageOn
+                                : done
+                                  ? styles.stageDone
+                                  : styles.stageWait
+                          }
+                        >
+                          {stage.label}
+                        </li>
+                      )
+                    })}
+                  </ol>
+                </div>
+              )
+            })}
           </div>
           {trace.length > 0 && (
             <pre className={styles.heroTrace}>{trace.join('\n')}</pre>

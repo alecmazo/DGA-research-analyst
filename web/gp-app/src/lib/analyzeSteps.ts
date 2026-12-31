@@ -21,6 +21,23 @@ export const ANALYZE_STEP_LABEL: Record<AnalyzeStepId, string> = {
   done: 'Ready',
 }
 
+export const ANALYZE_STAGES: { id: AnalyzeStepId; label: string }[] = [
+  { id: 'filings', label: 'SEC filings' },
+  { id: 'financials', label: 'Financials' },
+  { id: 'market', label: 'Market' },
+  { id: 'write', label: 'Writing' },
+  { id: 'word', label: 'Word' },
+  { id: 'deck', label: 'Slides' },
+  { id: 'upload', label: 'Upload' },
+  { id: 'done', label: 'Ready' },
+]
+
+export function analyzeStageIndex(raw?: string | null): number {
+  const id = analyzeStepId(raw)
+  if (!id) return -1
+  return ANALYZE_STAGES.findIndex((s) => s.id === id)
+}
+
 export function analyzeStepId(raw?: string | null): AnalyzeStepId | null {
   const s = String(raw || '').toLowerCase()
   if (!s) return null
