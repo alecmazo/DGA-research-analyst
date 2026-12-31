@@ -9,6 +9,7 @@ import { CompanyBrief } from '@/components/desk/CompanyBrief'
 import { DeskBoard } from '@/components/desk/DeskBoard'
 import { IndexDrawdownCard } from '@/components/desk/IndexDrawdownCard'
 import { ResearchNotesCard } from '@/components/desk/ResearchNotesCard'
+import { AccountReportsCard } from '@/components/desk/AccountReportsCard'
 import { EarningsCard } from '@/components/desk/EarningsCard'
 import { StockPeek } from '@/components/layout/StockPeek'
 import { MarketWire } from '@/components/desk/MarketWire'
@@ -1052,6 +1053,13 @@ export function DeskPage() {
       title: 'Research notes',
       flush: true,
       children: <ResearchNotesCard refreshKey={reportsKey} />,
+    },
+    {
+      id: 'letters' as const,
+      title: 'Account Reports',
+      badge: 'Book',
+      flush: true,
+      children: <AccountReportsCard />,
     },
   ]
 

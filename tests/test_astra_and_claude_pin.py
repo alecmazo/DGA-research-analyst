@@ -36,4 +36,4 @@ def test_analyze_uses_astra_instead_of_kimi():
     server = (ROOT / "api/server.py").read_text(encoding="utf-8")
     assert 'allowed = ("grok", "claude", "deepseek", "astra", "local", "both")' in server
     assert "report_md_astra" in server
-    assert 'WEB_BUILD_VERSION = "ui909-20261231-astra"' in server
+    assert 'WEB_BUILD_VERSION = "ui910-20261231-account-reports"' in server

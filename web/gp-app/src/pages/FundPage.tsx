@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Button } from '@/components/ui/Button'
 import { Empty, Spinner } from '@/components/ui/Empty'
 import { api } from '@/lib/api'
@@ -24,6 +25,7 @@ const ACCOUNTS_TIP_PLAN =
   'GP-only planning snapshot for one Settings LP. Live SMA NAV and fund stakes fill in from their assignments; add cash, real estate, debt, Social Security, and expenses so you can see the annual P&L the books need to generate.'
 
 export function FundPage() {
+  const [params, setParams] = useSearchParams()
   const [sub, setSub] = useState<Subtab>('accts')
   const [funds, setFunds] = useState<OverviewFund[]>([])
   const [accts, setAccts] = useState<OverviewAcct[]>([])
@@ -57,6 +59,16 @@ export function FundPage() {
   useEffect(() => {
     void loadOverview()
   }, [loadOverview])
+
+  useEffect(() => {
+    const id = params.get('account')
+    if (!id || loading) return
+    const managed = accts.some((a) => a.fund_id === id)
+    const fund = funds.some((f) => f.fund_id === id)
+    if (managed) setSub('accts')
+    if (fund) setSub('funds')
+    if ((managed || fund) && detailId !== id) void openDetail(id)
+  }, [params, loading, accts, funds, detailId])
 
   const openDetail = async (fundId: string) => {
     setDetailLoading(true)
@@ -148,6 +160,11 @@ export function FundPage() {
     const onBack = () => {
       setDetailId(null)
       setDetail(null)
+      if (params.get('account')) {
+        const next = new URLSearchParams(params)
+        next.delete('account')
+        setParams(next, { replace: true })
+      }
       void loadOverview()
     }
     const isAcct = detail.fund_type === 'managed_account'

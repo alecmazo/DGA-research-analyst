@@ -1496,13 +1496,32 @@ def list_financial_reports(cur, fund_id: str) -> list:
     _ensure_financial_reports(cur)
     cur.execute(
         """
-        SELECT id, short_name, account_name, period, year, period_label,
+        SELECT id, fund_id, short_name, account_name, period, year, period_label,
                cover_letter, filename, web_url, updated_at
           FROM financial_reports
          WHERE fund_id = %s
          ORDER BY updated_at DESC
         """,
         (str(fund_id),),
+    )
+    rows = []
+    for raw in cur.fetchall() or []:
+        row = dict(raw) if not isinstance(raw, dict) else dict(raw)
+        row["updated_at"] = _stamp(row.get("updated_at"))
+        rows.append(row)
+    return rows
+
+
+def list_all_financial_reports(cur) -> list:
+    """Every saved account report, newest first. Same rows the Accounts card lists."""
+    _ensure_financial_reports(cur)
+    cur.execute(
+        """
+        SELECT id, fund_id, short_name, account_name, period, year, period_label,
+               cover_letter, filename, web_url, updated_at
+          FROM financial_reports
+         ORDER BY updated_at DESC
+        """
     )
     rows = []
     for raw in cur.fetchall() or []:

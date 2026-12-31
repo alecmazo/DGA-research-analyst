@@ -9665,7 +9665,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui909-20261231-astra"
+WEB_BUILD_VERSION = "ui910-20261231-account-reports"
 
 
 @app.get("/api/build")
@@ -29113,21 +29113,37 @@ def fund_export_excel(request: Request, fund_id: str = None):
     )
 
 
-@app.post("/api/fund/investor-letter")
-def fund_investor_letter(request: Request):
-    """Period letter for one account: the cover note plus the desk books."""
-    _require_fund_token(request)
+def _require_letter_fund_lane(request: Request, fund_id: str) -> None:
+    """Demo sessions stay on DEMO books. Live sessions never open a demo book."""
+    claims = getattr(request.state, "auth_claims", None) or {}
+    is_demo = bool(claims.get("demo_mode"))
+    conn = _fund_conn()
+    try:
+        with conn.cursor(cursor_factory=_RealDictCursor) as cur:
+            cur.execute("SELECT short_name FROM funds WHERE id = %s", (fund_id,))
+            row = cur.fetchone()
+    finally:
+        conn.close()
+    if not row:
+        raise HTTPException(404, "Account not found")
+    short = row["short_name"] if isinstance(row, dict) else row[0]
+    if _is_demo_short_name(short) != is_demo:
+        raise HTTPException(404, "Account not found")
+
+
+def _save_investor_letter(body: dict) -> dict:
+    """Build one account report, save the Word file, and return the saved row."""
     if not _REPORTLAB_OK:
         raise HTTPException(400, "reportlab not installed on this server")
-    body = _request_json_sync(request) or {}
     from api.domains.investor_letter import (
-        apply_prices, load_letter_books, period_key, render_investor_letter,
+        apply_prices, clean_blocks, letter_filename, load_letter_books,
+        period_key, publish_letter_docx, render_investor_letter,
+        render_investor_letter_docx, upsert_financial_report,
     )
     try:
         period = period_key(str(body.get("period") or ""))
     except ValueError as exc:
         raise HTTPException(400, str(exc))
-    from api.domains.investor_letter import clean_blocks
     cover = str(body.get("cover_letter") or "")[:20000]
     notes = str(body.get("notes") or "")[:20000]
     letter_blocks = clean_blocks(body.get("letter_blocks"))
@@ -29146,10 +29162,6 @@ def fund_investor_letter(request: Request):
     finally:
         conn.close()
     pdf = render_investor_letter(books, cover, notes, letter_blocks, notes_blocks)
-    from api.domains.investor_letter import (
-        letter_filename, publish_letter_docx, render_investor_letter_docx,
-        upsert_financial_report,
-    )
     word_name = letter_filename(books)
     word_url = ""
     word_err = ""
@@ -29178,21 +29190,67 @@ def fund_investor_letter(request: Request):
         print(f"[investor-letter] word save: {word_err}", flush=True)
     safe = (books.get("short_name") or "Account").replace("/", "-").replace("\\", "-")
     label = (books.get("period_label") or period).replace(" ", "_")
-    fname = f"{safe}_Investor_Letter_{label}.pdf"
-    headers = {
-        "Content-Disposition": f'attachment; filename="{fname}"',
-        "X-Financial-Report-File": word_name,
+    return {
+        "pdf": pdf,
+        "pdf_name": f"{safe}_Investor_Letter_{label}.pdf",
+        "fund_id": str(books.get("fund_id") or body.get("fund_id") or ""),
+        "short_name": books.get("short_name") or "",
+        "account_name": books.get("name") or "",
+        "period": period,
+        "period_label": books.get("period_label") or period,
+        "report_id": report_id,
+        "filename": word_name,
+        "web_url": word_url,
+        "error": word_err,
     }
+
+
+@app.post("/api/fund/investor-letter")
+def fund_investor_letter(request: Request):
+    """Period letter for one account: the cover note plus the desk books."""
+    _require_fund_token(request)
+    body = _request_json_sync(request) or {}
+    if body.get("fund_id"):
+        _require_letter_fund_lane(request, str(body.get("fund_id")))
+    saved = _save_investor_letter(body)
+    headers = {
+        "Content-Disposition": f'attachment; filename="{saved["pdf_name"]}"',
+        "X-Financial-Report-File": saved["filename"],
+    }
+
     def _hdr(value: str) -> str:
         return value.replace("\n", " ").encode("latin-1", "replace").decode("latin-1")
 
-    if word_url:
-        headers["X-Dropbox-Web-Url"] = _hdr(word_url)
-    if report_id:
-        headers["X-Financial-Report-Id"] = _hdr(report_id)
-    if word_err:
-        headers["X-Financial-Report-Error"] = _hdr(word_err)
-    return StreamingResponse(io.BytesIO(pdf), media_type="application/pdf", headers=headers)
+    if saved["web_url"]:
+        headers["X-Dropbox-Web-Url"] = _hdr(saved["web_url"])
+    if saved["report_id"]:
+        headers["X-Financial-Report-Id"] = _hdr(saved["report_id"])
+    if saved["error"]:
+        headers["X-Financial-Report-Error"] = _hdr(saved["error"])
+    return StreamingResponse(io.BytesIO(saved["pdf"]), media_type="application/pdf", headers=headers)
+
+
+@app.post("/api/fund/investor-letter/save")
+def fund_investor_letter_save(request: Request):
+    """Save one account report and return the row the Accounts card lists."""
+    _require_fund_token(request)
+    body = _request_json_sync(request) or {}
+    if not body.get("fund_id"):
+        raise HTTPException(400, "fund_id is required")
+    _require_letter_fund_lane(request, str(body.get("fund_id")))
+    saved = _save_investor_letter(body)
+    return {
+        "ok": not saved["error"] or bool(saved["report_id"]),
+        "fund_id": saved["fund_id"],
+        "short_name": saved["short_name"],
+        "account_name": saved["account_name"],
+        "period": saved["period"],
+        "period_label": saved["period_label"],
+        "report_id": saved["report_id"],
+        "filename": saved["filename"],
+        "web_url": saved["web_url"],
+        "error": saved["error"],
+    }
 
 
 @app.post("/api/fund/investor-letter/import")
@@ -29244,6 +29302,8 @@ def fund_investor_letter_gamma(request: Request):
     """Start a Gamma presentation in the annual review style for this account and period."""
     _require_fund_token(request)
     body = _request_json_sync(request) or {}
+    if body.get("fund_id"):
+        _require_letter_fund_lane(request, str(body.get("fund_id")))
     from api.domains.investor_letter import clean_blocks
     from api.domains.investor_letter_gamma import (
         GAMMA_OFF, gamma_connected, presentation_prompt, start_presentation,
@@ -29304,7 +29364,24 @@ def fund_investor_letters(request: Request, fund_id: str = ""):
         conn.commit()
     finally:
         conn.close()
+    _require_letter_fund_lane(request, fid)
     return {"reports": rows}
+
+
+@app.get("/api/fund/investor-letters/book")
+def fund_investor_letters_book(request: Request):
+    """Saved financial reports for every managed account and LP fund."""
+    _require_fund_token(request)
+    claims = getattr(request.state, "auth_claims", None) or {}
+    from api.domains.investor_letter import list_all_financial_reports
+    conn = _fund_conn()
+    try:
+        with conn.cursor(cursor_factory=_RealDictCursor) as cur:
+            rows = list_all_financial_reports(cur)
+        conn.commit()
+    finally:
+        conn.close()
+    return {"reports": _partition_fund_rows(rows, bool(claims.get("demo_mode")))}
 
 
 @app.delete("/api/fund/investor-letters/{report_id}")

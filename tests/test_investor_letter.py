@@ -241,6 +241,20 @@ def test_the_menu_and_the_half_card_are_on_the_account_page():
     assert '/api/fund/investor-letter' in server
     assert '/api/fund/investor-letter/import' in server
     assert '/api/fund/investor-letter/gamma' in server
+    assert '/api/fund/investor-letter/save' in server
+    assert '/api/fund/investor-letters/book' in server
+    assert '_partition_fund_rows(rows, bool(claims.get("demo_mode")))' in server
+    assert '_require_letter_fund_lane' in server
+    desk = (ROOT / "web/gp-app/src/components/desk/AccountReportsCard.tsx").read_text()
+    page = (ROOT / "web/gp-app/src/pages/DeskPage.tsx").read_text()
+    assert "Generate Report" in desk
+    assert "Generate Gamma" in desk
+    assert "Semi-annual" in desk
+    assert "Annual" in desk
+    assert "GP note" in desk
+    assert "Whole book" in desk
+    assert "Account Reports" in page
+    assert "AccountReportsCard" in page
 
 
 def test_imported_word_keeps_letter_and_notes_formatting():

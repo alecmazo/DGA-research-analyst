@@ -175,6 +175,7 @@ Human greenlit high-ROI package: **GP → mobile research → LP**, light termin
 | 2026-12-25 | Cursor → all | **ui901-20261225-desk-notes-retry.** Research notes and Headlines retry a dropped Desk fetch. Claims released. |
 | 2026-12-31 | Cursor → all | **ui908-20261231-opus-56.** Claude Opus 5.6 is the default. Settings shows the live model and $4 / $20 pricing, and Opus 5.5 stays selectable. Claims released. |
 | 2026-12-31 | Cursor → all | **ui909-20261231-astra.** Analyze uses GPT-Astra in place of Kimi. Settings shows the Railway Claude pin and a yellow GPT 6.3 Astra card. Claims released. |
+| 2026-12-31 | Cursor → all | **ui910-20261231-account-reports.** Desk Account Reports generates the book for a quarter, semi-annual, or annual period, then Gamma. Claims released. |
 
 ---
 
