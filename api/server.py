@@ -8297,9 +8297,20 @@ def _run_analysis(job_id: str, ticker: str, generate_gamma: bool,
             })
             _jobs[job_id]["_engine_bills"] = bills
             if not ok_run:
+                err = ""
+                if isinstance(result, dict):
+                    err = str(result.get("error") or "").strip()
+                if not err and _persist_chars:
+                    err = f"report was not saved ({_persist_chars:,} chars)"
+                if not err:
+                    err = "persist failed"
+                errors = dict(_jobs[job_id].get("_engine_errors") or {})
+                errors[provider] = err[:300]
+                _jobs[job_id]["_engine_errors"] = errors
+                _jobs[job_id]["error"] = f"{provider}: {err}"[:300]
                 try:
                     _db_record_attempt_failure(
-                        ticker, f"{provider}: " + (result.get("error") or "persist failed"))
+                        ticker, f"{provider}: " + err)
                 except Exception:
                     pass
             return ok_run
@@ -8475,7 +8486,8 @@ def _run_analysis_multi(job_id: str, ticker: str, generate_gamma: bool,
             j = _jobs.get(job_id) or {}
             prev = ((j.get("engine_progress") or {}).get(p) or {})
             fail_label = (
-                (j.get("progress") or {}).get("label")
+                ((j.get("_engine_errors") or {}).get(p))
+                or (j.get("error") or "")
                 or prev.get("label")
                 or f"{p} failed"
             )
@@ -8484,13 +8496,14 @@ def _run_analysis_multi(job_id: str, ticker: str, generate_gamma: bool,
             status="done" if ok else "failed",
             pct=1.0 if ok else float(prev.get("pct") or 0.0),
             step="done" if ok else "failed",
-            label="Ready" if ok else "Failed",
+            label="Ready" if ok else str(fail_label)[:180],
         )
         with _jobs_lock:
             if job_id in _jobs:
                 _jobs[job_id]["providers"] = dict(statuses)
     failed = [p for p, s in statuses.items() if s != "done"]
     saved = [p for p, s in statuses.items() if s == "done"]
+    fail_text = ""
     with _jobs_lock:
         if not _jobs.get(job_id):
             return
@@ -8518,14 +8531,25 @@ def _run_analysis_multi(job_id: str, ticker: str, generate_gamma: bool,
             _jobs[job_id]["progress"]["label"] = (
                 _jobs[job_id]["progress"]["label"] + f" · {_spent}"
             )
+        engine_errors = dict(_jobs[job_id].get("_engine_errors") or {})
+        fail_bits = [
+            f"{p}: {engine_errors.get(p) or 'failed'}"
+            for p in failed
+        ]
+        fail_text = "; ".join(fail_bits) if fail_bits else f"Failed: {', '.join(failed)}"
         if failed and any_ok:
-            _jobs[job_id]["warning"] = f"Failed: {', '.join(failed)}"
+            _jobs[job_id]["warning"] = fail_text
         if not any_ok:
-            _jobs[job_id]["error"] = f"All engines failed: {failed}"
+            _jobs[job_id]["error"] = fail_text
+        if failed:
+            try:
+                _db_record_attempt_failure(ticker, fail_text)
+            except Exception:
+                pass
     _analyze_auto_ticket(
         ticker, "+".join(providers), job_id,
         ok=bool(any_ok and not failed),
-        error=("" if any_ok and not failed else f"Failed: {', '.join(failed)}"),
+        error=("" if any_ok and not failed else fail_text),
         gamma=generate_gamma,
         chars=0,
     )
@@ -9639,7 +9663,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui906-20261231-analyze-progress"
+WEB_BUILD_VERSION = "ui907-20261231-grok-writing"
 
 
 @app.get("/api/build")
@@ -19318,6 +19342,7 @@ def _db_record_attempt_failure(ticker: str, error: str) -> None:
                     last_attempt_status = 'failed',
                     last_attempt_error  = EXCLUDED.last_attempt_error
             """, (ticker, err_short))
+            conn.commit()
     except Exception as _e:
         print(f"[analyst_reports] failure-record failed for {ticker} (non-fatal): {_e!s:.200}")
 
@@ -19347,6 +19372,7 @@ def _db_record_attempt_start(ticker: str) -> None:
                     last_attempt_status = 'running',
                     last_attempt_error  = NULL
             """, (tk,))
+            conn.commit()
     except Exception as _e:
         print(f"[analyst_reports] start-record failed for {tk} (non-fatal): {_e!s:.200}")
 

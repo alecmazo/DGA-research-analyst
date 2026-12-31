@@ -44,7 +44,8 @@ def test_equity_report_does_not_use_live_search():
     assert 'GROK_REPORT_EFFORT' in src
     assert 'get_grok_report_effort()' in grok
     assert '"reasoning_effort": effort' in grok
-    assert "max_tokens=max_out" in grok
+    assert "max_completion_tokens" in grok
+    assert 'cap_box["max_out"]' in grok
     assert "get_grok_report_effort()" in grok
     assert 'or "low"' not in grok
     assert "max_retries=0" in grok or "max_retries=0" in src

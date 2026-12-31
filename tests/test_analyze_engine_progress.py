@@ -56,9 +56,35 @@ def test_report_token_budgets_leave_room_for_the_munger_tail():
     src = (ROOT / "DGA_analyst.py").read_text(encoding="utf-8")
     assert 'GROK_REPORT_MAX_TOKENS") or "48000"' in src
     assert "min(max_out, 64000)" in src
+    assert "grok_output_cap_rejected" in src
+    assert "output cap" in src
     assert 'CLAUDE_REPORT_MAX_TOKENS") or "64000"' in src
     assert "short text with stop=max_tokens" in src
+    assert "retrying with max_tokens=28000" in src
     assert "draft is only" in src
+
+
+def test_grok_output_cap_rejection_reads_the_allowed_limit():
+    assert analyst.grok_output_cap_rejected(
+        RuntimeError("max_tokens must be at most 32768")
+    ) == 32768
+    assert analyst.grok_output_cap_rejected(
+        RuntimeError("Field max_completion_tokens is invalid")
+    ) == 0
+    assert analyst.grok_output_cap_rejected(
+        RuntimeError("This model's maximum context length is 500000 tokens")
+    ) == 0
+    assert analyst.grok_output_cap_rejected(RuntimeError("rate limit")) is None
+    src = (ROOT / "DGA_analyst.py").read_text(encoding="utf-8")
+    assert "max_completion_tokens" in src
+
+
+def test_failed_engine_keeps_the_api_error():
+    src = (ROOT / "api/server.py").read_text(encoding="utf-8")
+    assert '_engine_errors' in src
+    assert "fail_text" in src
+    card = (ROOT / "web/gp-app/src/components/desk/AnalyzeCard.tsx").read_text(encoding="utf-8")
+    assert "bar.label !== 'Failed'" in card
 
 
 def test_job_status_exposes_engine_progress():

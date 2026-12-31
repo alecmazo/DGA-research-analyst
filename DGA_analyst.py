@@ -8617,6 +8617,38 @@ def set_grok_report_effort(value: str | None) -> str:
     return _grok_report_effort
 
 
+def grok_output_cap_rejected(exc: BaseException) -> int | None:
+    """Allowed output cap when the API rejects max_tokens. None if unrelated.
+
+    ui906 raised the Grok report cap from 20k to 48k. A rejected cap fails the
+    call in a few seconds, and the old stream handler turned that into an
+    empty string, so the Desk only showed Failed · Writing.
+    """
+    msg = str(exc or "")
+    low = msg.lower()
+    cap_words = ("max_tokens", "max_completion_tokens", "max_output_tokens")
+    context_words = (
+        "context length", "context window", "too many tokens",
+        "maximum context", "prompt is too long", "reduce the length",
+    )
+    if not any(s in low for s in cap_words) and not any(s in low for s in context_words):
+        return None
+    if any(s in low for s in context_words) and not any(s in low for s in cap_words):
+        return 0
+    import re
+    m = re.search(
+        r"(?:at most|maximum(?: allowed)?(?: number of output tokens)?|"
+        r"less than or equal to|<=)\D{0,32}(\d{4,6})",
+        low,
+    )
+    if m:
+        return int(m.group(1))
+    m = re.search(r"(\d{4,6})\D{0,24}(?:maximum|max(?:imum)? output)", low)
+    if m:
+        return int(m.group(1))
+    return 0
+
+
 def grok_delta_parts(delta) -> tuple[str, str]:
     """Report words and reasoning words from one streamed delta.
 
@@ -8899,6 +8931,9 @@ def call_grok(system_prompt: str, user_content: str,
     # count against the same cap, so 20k cut PLTR off before section 8.5.
     max_out = int(os.environ.get("GROK_REPORT_MAX_TOKENS") or "48000")
     max_out = max(4000, min(max_out, 64000))
+    # Chat Completions still accepts the deprecated max_tokens field. Some
+    # gateways cap that field at 32768 and reject 48000 before any token.
+    cap_box = {"max_out": max_out, "field": "max_completion_tokens"}
     # A full filing can reason for several minutes before the first report
     # word. Switching earlier than that threw away a finished note. Past this
     # wait we start a short write instead of showing a failure.
@@ -8909,7 +8944,7 @@ def call_grok(system_prompt: str, user_content: str,
         n_chars = len(system_prompt) + len(content)
         print(
             f"   [grok] chat.completions start model={model} effort={effort_name} "
-            f"max_tokens={max_out} prompt_chars={n_chars:,} stream=1",
+            f"max_tokens={cap_box['max_out']} prompt_chars={n_chars:,} stream=1",
             flush=True,
         )
         t_call = time.time()
@@ -8920,16 +8955,22 @@ def call_grok(system_prompt: str, user_content: str,
         stream = None
 
         def _open_stream(with_usage: bool):
+            cap = int(cap_box["max_out"])
             kw = dict(
                 model=model,
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": content},
                 ],
-                max_tokens=max_out,
                 extra_body={"reasoning_effort": effort_name},
                 stream=True,
             )
+            # grok-4.7 documents max_completion_tokens. max_tokens is the
+            # deprecated alias the desk used while the cap was 20k.
+            if cap_box.get("field") == "max_tokens":
+                kw["max_tokens"] = cap
+            else:
+                kw["max_completion_tokens"] = cap
             if with_usage:
                 kw["stream_options"] = {"include_usage": True}
             return client.chat.completions.create(**kw)
@@ -8984,6 +9025,34 @@ def call_grok(system_prompt: str, user_content: str,
                 f"chars={len(got):,} ({type(exc).__name__}: {exc!s:.160})",
                 flush=True,
             )
+            rejected = grok_output_cap_rejected(exc)
+            if rejected is not None and not got:
+                current = int(cap_box["max_out"])
+                low = str(exc).lower()
+                if (
+                    cap_box.get("field") != "max_tokens"
+                    and "max_completion_tokens" in low
+                    and any(s in low for s in (
+                        "unknown", "unexpected", "unrecognized",
+                        "not supported", "extra inputs",
+                    ))
+                ):
+                    print(
+                        "   [grok] max_completion_tokens was rejected; "
+                        "retrying with max_tokens",
+                        flush=True,
+                    )
+                    cap_box["field"] = "max_tokens"
+                    return _write(content, effort_name, switch_after)
+                nxt = rejected if rejected >= 4000 else (20000 if current > 20000 else 0)
+                if nxt and nxt < current:
+                    print(
+                        f"   [grok] output cap {current} was rejected; "
+                        f"retrying with {nxt}",
+                        flush=True,
+                    )
+                    cap_box["max_out"] = nxt
+                    return _write(content, effort_name, switch_after)
             if got and len(got) > 800 and not looks_like_unfinished_report(got):
                 print("   [grok] keeping partial report", flush=True)
                 _capture(
@@ -8991,7 +9060,7 @@ def call_grok(system_prompt: str, user_content: str,
                     prompt_chars=len(system_prompt) + len(content),
                 )
                 return got
-            return ""
+            raise
         finally:
             if switched and stream is not None:
                 try:
@@ -9012,7 +9081,13 @@ def call_grok(system_prompt: str, user_content: str,
             return ""
         return text
 
-    text = _write(plain, effort, content_wait)
+    last_err: BaseException | None = None
+    try:
+        text = _write(plain, effort, content_wait)
+    except Exception as exc:
+        last_err = exc
+        text = ""
+        print(f"   [grok] report call failed: {exc!s:.200}", flush=True)
     if text and len(text.strip()) >= 200:
         return text
     print("   [grok] starting the report at low effort", flush=True)
@@ -9022,9 +9097,16 @@ def call_grok(system_prompt: str, user_content: str,
         "SEC tables and market data in this prompt. Do not plan. Do not "
         "describe your reasoning. The first line is the report title."
     )
-    text = _write(short, "low", 240)
+    try:
+        text = _write(short, "low", 240)
+    except Exception as exc:
+        last_err = exc
+        text = ""
+        print(f"   [grok] low-effort report call failed: {exc!s:.200}", flush=True)
     if text and len(text.strip()) >= 200:
         return text
+    if last_err is not None:
+        raise RuntimeError(f"Grok report call failed: {last_err}") from last_err
     raise TimeoutError("Grok did not finish the report. Run Analyze again.")
 
 
@@ -9348,6 +9430,7 @@ def call_claude(system_prompt: str, user_content: str,
 
     chunks: list[str] = []
     _empty_budget_retries = 0
+    _cap_reject_retries = 0
     for attempt in range(MAX_RETRIES + 1):
         try:
             chunks = []   # reset on retry
@@ -9460,6 +9543,25 @@ def call_claude(system_prompt: str, user_content: str,
             # we sniff by message+status rather than catching a specific type.
             msg = str(e)
             status = getattr(e, "status_code", None) or getattr(e, "status", None)
+            low = msg.lower()
+            if (
+                _cap_reject_retries < 1
+                and max_tokens > 28000
+                and (
+                    "max_tokens" in low
+                    or "max_completion_tokens" in low
+                    or "context length" in low
+                    or "too many tokens" in low
+                )
+            ):
+                _cap_reject_retries += 1
+                print(
+                    f"⚠️  [call_claude] output cap {max_tokens} was rejected; "
+                    "retrying with max_tokens=28000",
+                    flush=True,
+                )
+                max_tokens = 28000
+                continue
             is_overloaded = (
                 status in (502, 503, 504, 529)
                 or "overload" in msg.lower()

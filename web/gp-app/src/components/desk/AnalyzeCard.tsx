@@ -587,7 +587,9 @@ export function AnalyzeCard({
                     <span className={styles.engineBarName}>{bar.id}</span>
                     <span className={styles.heroProgLbl}>
                       {failed ? `Failed · ${bar.stageLabel}` : bar.stageLabel}
-                      {!failed && bar.label && bar.label !== bar.stageLabel ? ` · ${bar.label}` : ''}
+                      {bar.label && bar.label !== bar.stageLabel && bar.label !== 'Failed'
+                        ? ` · ${bar.label}`
+                        : ''}
                     </span>
                     <span className={styles.heroProgPct}>{`${bar.pct}%`}</span>
                   </div>
