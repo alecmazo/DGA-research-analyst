@@ -17,7 +17,7 @@ import {
   type AgenticJob,
   type AgenticResult,
 } from '@/lib/agentic'
-import { formatRange, useCostCatalog } from '@/lib/llmCost'
+import { claudeEngineTitle, formatRange, useCostCatalog } from '@/lib/llmCost'
 import { useAnalysisScene } from '@/hooks/useAnalysisScene'
 import { renderMd } from '@/lib/md'
 import {
@@ -440,7 +440,7 @@ export function StrategistCard({ bare = false }: Props) {
             <button
               key={e.id}
               type="button"
-              title={`${e.title} · est. $${er[0].toFixed(2)}–${er[1].toFixed(2)}`}
+              title={`${e.id === 'claude' ? claudeEngineTitle(costs.models.claude, 'tool-use default') : e.title} · est. $${er[0].toFixed(2)}–${er[1].toFixed(2)}`}
               className={`${styles.segBtn} ${on ? styles.segActive : ''}`}
               onPointerDown={(ev) => {
                 if (ev.button !== 0 || busy) return

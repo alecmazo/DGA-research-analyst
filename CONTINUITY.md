@@ -484,6 +484,7 @@ same repo is worked on the Mac mini at home, a laptop, and Railway deploys.
 | **Snapshot street** | **`ui905-20261229-snapshot-street`** | Clicking a ticker keeps the existing snapshot and adds analyst ratings, the 12-month forecast, and Street targets. Owned Companies sorts by YTD like the watchlist. |
 | **Analyze progress** | **`ui906-20261231-analyze-progress`** | Analyze Ticker stays on the Desk and shows one labeled progress bar per engine. An unfinished note is not saved over the previous report. |
 | **Grok writing** | **`ui907-20261231-grok-writing`** | A Grok Analyze failure shows the API error on the engine bar. A rejected output cap retries at the allowed limit instead of stopping at Writing. |
+| **Opus 5.6** | **`ui908-20261231-opus-56`** | Claude Opus 5.6 is the default for Analyze, the analyst, and the strategist. Settings shows the live model and $4 / $20 pricing, and Opus 5.5 stays selectable. |
 | **Railway Pro** | (hosting, no build bump) | Workspace is Pro as of 2026-10-22, upgraded from Hobby. Single-process start and malloc trim stay. |
 | **Mobile Markets news** | phone OTA `mobile-ui32-markets-news-20261015` (no WEB_BUILD_VERSION bump) | Earnings and Market Wire moved from Research to Markets. Daily Brief removed from Markets. Market Pulse is GET /api/market/pulse (Yahoo/Google RSS, no LLM), ranked by |day %|. Desktop unchanged. |
 | **Mobile podcasts** | phone OTA `mobile-ui33-podcast-shows-20261026` (no WEB_BUILD_VERSION bump) | The phone player has DGA HiTech and Systems Over Goals Daily. Each episode plays its own file. Daily rows show the episode title. |
@@ -694,4 +695,4 @@ On This Mac, the card under Compare builds a ten-name book from saved local note
 - UI: Saved Reports `vN` / Δ pills; report modal delta banner + thesis timeline; Financials Value Rank spark from `ticker_metric_snapshots`.
 - APIs: `GET /api/report/{ticker}/history`, `GET /api/report/{ticker}/version/{id}`.
 
-*Last updated: 2026-12-31 · Agent: Cursor · Built: `ui907-20261231-grok-writing` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui908-YYYYMMDD-slug`*
+*Last updated: 2026-12-31 · Agent: Cursor · Built: `ui908-20261231-opus-56` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui909-YYYYMMDD-slug`*

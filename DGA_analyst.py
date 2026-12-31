@@ -308,7 +308,7 @@ MODEL_TASKS: dict[str, dict] = {
         "group": "Research",
         "allowed": ("grok", "claude", "deepseek", "kimi"),
         "default": "claude",
-        "note": "Analyze starts on Claude Opus 5.5. Grok 4.7 is the second engine. Each run saves its own report column.",
+        "note": "Analyze starts on Claude Opus 5.6. Opus 5.5 stays selectable in Settings. Grok 4.7 is the second engine. Each run saves its own report column.",
     },
     "compare": {
         "label": "LLM Lab · compare report",
@@ -353,14 +353,14 @@ MODEL_TASKS: dict[str, dict] = {
         "group": "Agents",
         "allowed": ("claude", "grok", "deepseek"),
         "default": "claude",
-        "note": "Tool-use agent. Default Claude Opus 5.5. Grok 4.7 is the second choice.",
+        "note": "Tool-use agent. Default Claude Opus 5.6. Opus 5.5 stays selectable in Settings. Grok 4.7 is the second choice.",
     },
     "strategist": {
         "label": "Portfolio Strategist",
         "group": "Agents",
         "allowed": ("claude", "grok", "deepseek"),
         "default": "claude",
-        "note": "Whole-book IC review and rebalance suggestions. Default Claude Opus 5.5. Grok 4.7 is the second choice.",
+        "note": "Whole-book IC review and rebalance suggestions. Default Claude Opus 5.6. Opus 5.5 stays selectable in Settings. Grok 4.7 is the second choice.",
     },
 }
 # task_id → provider override from Settings (persisted in kv)
@@ -479,7 +479,7 @@ def model_for_provider(provider: str | None) -> str:
     if p in ("kimi", "volume"):
         return KIMI_MODEL or VOLUME_LLM_MODEL
     if p == "claude":
-        return CLAUDE_MODEL
+        return get_claude_model()
     return GROK_MODEL
 
 
@@ -613,14 +613,14 @@ def providers_catalog() -> dict[str, dict]:
     Kimi and DeepSeek are always listed as separate cards — never merged.
     """
     g_model = GROK_MODEL
-    c_model = CLAUDE_MODEL
+    c_model = get_claude_model()
     g_in, g_out = grok_rates(g_model)
     try:
         c_table = globals().get("CLAUDE_PRICING_PER_MTOK") or {}
         c_in, c_out = c_table.get(c_model, (4.0, 20.0))
     except Exception:
         c_in, c_out = (4.0, 20.0)
-    claude_label = "Claude Opus 5.5" if "opus-5-5" in (c_model or "") else f"Claude ({c_model})"
+    claude_label = claude_model_label(c_model)
     claude_pin = ""
     if CLAUDE_MODEL_PIN and CLAUDE_MODEL_PIN != c_model:
         claude_pin = (
@@ -798,7 +798,7 @@ def _resolve_model_label(provider: str, providers: dict | None = None) -> str:
     p = (provider or "").lower()
     cat = providers or providers_catalog()
     if p == "both":
-        return f"{GROK_MODEL} + {CLAUDE_MODEL}"
+        return f"{GROK_MODEL} + {get_claude_model()}"
     if p in cat:
         return str(cat[p].get("model") or p)
     return p
@@ -829,11 +829,12 @@ def model_routing_status() -> dict:
         "groups": ["Research", "Desk", "Agents", "Media", "Other"],
         "volume": volume_llm_status(),
         "grok_model": GROK_MODEL,
-        "claude_model": CLAUDE_MODEL,
+        "claude_model": get_claude_model(),
+        "claude_model_options": claude_model_options(),
         "volume_model": VOLUME_LLM_MODEL,
         "kimi_model": KIMI_MODEL,
         "deepseek_model": DEEPSEEK_MODEL,
-        "agentic_model": os.environ.get("AGENTIC_MODEL", "").strip() or CLAUDE_MODEL,
+        "agentic_model": get_agentic_model(),
         "grok_effort": get_grok_report_effort(),
         "grok_effort_options": [
             {"id": "low", "label": "Low"},
@@ -9126,7 +9127,9 @@ def call_grok(system_prompt: str, user_content: str,
 # not in Claude. The UI discloses this in the comparison modal.
 
 # Older Opus ids that a Railway pin may still name. They are not the desk default.
+# Opus 5.5 is the previous desk default. Settings can still choose it.
 _STALE_CLAUDE_OPUS = frozenset({
+    "claude-opus-5-5",
     "claude-opus-5",
     "claude-opus-4-8",
     "claude-opus-4-7",
@@ -9136,32 +9139,94 @@ _STALE_CLAUDE_OPUS = frozenset({
     "claude-opus-4-1-20250805",
     "claude-opus-4",
 })
+DEFAULT_CLAUDE_MODEL = "claude-opus-5-6"
+SELECTABLE_CLAUDE_MODELS = ("claude-opus-5-6", "claude-opus-5-5")
+_claude_model_runtime: str | None = None
+
+
+def claude_model_label(model: str | None) -> str:
+    m = (model or "").strip()
+    if "opus-5-6" in m:
+        return "Claude Opus 5.6"
+    if "opus-5-5" in m:
+        return "Claude Opus 5.5"
+    return f"Claude ({m})" if m else "Claude"
+
+
+def claude_thinking_always_on(model: str | None) -> bool:
+    """Opus 5.5 and 5.6 reject thinking disabled."""
+    m = (model or "").lower()
+    return "opus-5-5" in m or "opus-5-6" in m
 
 
 def resolve_claude_model(env_value: str | None) -> str:
-    """Opus 5.5 unless the env names a different current Claude model.
+    """Opus 5.6 unless the env names a different current Claude model.
 
-    An empty value, or a pin on Opus 5 / Opus 4.x, is the old default.
-    Those pins do not keep the desk on the previous price.
+    An empty value, or a pin on Opus 5.5 / Opus 5 / Opus 4.x, is the old default.
+    Those pins do not keep the desk on the previous model. Settings can still
+    choose Opus 5.5.
     """
     raw = (env_value or "").strip()
     if not raw or raw in _STALE_CLAUDE_OPUS:
-        return "claude-opus-5-5"
+        return DEFAULT_CLAUDE_MODEL
     return raw
 
 
 def resolve_agentic_model(agentic_env: str | None, claude_env: str | None) -> str:
     raw = (agentic_env or "").strip()
-    if raw and raw not in _STALE_CLAUDE_OPUS:
+    if raw and raw not in _STALE_CLAUDE_OPUS and raw not in SELECTABLE_CLAUDE_MODELS:
         return raw
     return resolve_claude_model(claude_env)
 
 
+def get_claude_model() -> str:
+    """Saved Settings choice, else the env-resolved desk default."""
+    if _claude_model_runtime in SELECTABLE_CLAUDE_MODELS:
+        return _claude_model_runtime
+    return CLAUDE_MODEL
+
+
+def set_claude_model(value: str | None) -> str:
+    """Persist a Settings choice of Opus 5.6 or Opus 5.5."""
+    global _claude_model_runtime, CLAUDE_MODEL
+    raw = (value or "").strip()
+    if raw not in SELECTABLE_CLAUDE_MODELS:
+        raw = DEFAULT_CLAUDE_MODEL
+    _claude_model_runtime = raw
+    CLAUDE_MODEL = raw
+    return raw
+
+
+def get_agentic_model() -> str:
+    """Agentic follows the desk Claude choice unless AGENTIC_MODEL names another current id."""
+    raw = (os.environ.get("AGENTIC_MODEL") or "").strip()
+    if raw and raw not in _STALE_CLAUDE_OPUS and raw not in SELECTABLE_CLAUDE_MODELS:
+        return raw
+    return get_claude_model()
+
+
+def claude_model_options() -> list[dict]:
+    table = globals().get("CLAUDE_PRICING_PER_MTOK") or {}
+    out = []
+    for mid, label in (
+        ("claude-opus-5-6", "Claude Opus 5.6"),
+        ("claude-opus-5-5", "Claude Opus 5.5"),
+    ):
+        inp, outp = table.get(mid, (4.0, 20.0))
+        out.append({
+            "id": mid,
+            "label": label,
+            "rates_usd_per_mtok": {"input": inp, "output": outp},
+        })
+    return out
+
+
 CLAUDE_MODEL_PIN = (os.environ.get("CLAUDE_MODEL") or "").strip()
 CLAUDE_MODEL = resolve_claude_model(CLAUDE_MODEL_PIN)
-# ↑ Desk model is Claude Opus 5.5 (API id `claude-opus-5-5`, $4 / $20 per MTok).
-# A Railway CLAUDE_MODEL of claude-opus-5 or an Opus 4 id is ignored.
-# Opus 5 stays in the price table at $5 / $25 only if a call still names that id.
+# ↑ Desk model is Claude Opus 5.6 (API id `claude-opus-5-6`, $4 / $20 per MTok).
+# A Railway CLAUDE_MODEL of claude-opus-5-5, claude-opus-5, or an Opus 4 id is ignored.
+# Settings can still choose Opus 5.5. Opus 5 stays in the price table at $5 / $25
+# only if a call still names that id.
 #
 # Opus 5 behavior vs 4.8 (critical for Analyze speed):
 #   • Thinking is ON BY DEFAULT (4.8 was off unless adaptive was set).
@@ -9174,7 +9239,7 @@ CLAUDE_MODEL = resolve_claude_model(CLAUDE_MODEL_PIN)
 #   CLAUDE_REPORT_MAX_TOKENS=64000
 #   CLAUDE_REPORT_EFFORT=medium|low|high
 #   CLAUDE_REPORT_THINKING=disabled|adaptive
-# Opus 5.5 keeps adaptive thinking on, and those tokens share max_tokens
+# Opus 5.6 and 5.5 keep adaptive thinking on, and those tokens share max_tokens
 # with the report. 28k left PLTR with a cover and no Munger section.
 CLAUDE_REPORT_MAX_TOKENS = int(os.environ.get("CLAUDE_REPORT_MAX_TOKENS") or "64000")
 CLAUDE_REPORT_EFFORT = (os.environ.get("CLAUDE_REPORT_EFFORT") or "medium").strip().lower()
@@ -9312,7 +9377,8 @@ def screen_universe(candidates: list[dict], *, top_n: int = 5) -> dict:
 # pricing if a model isn't listed (conservative — Sonnet is cheap).
 CLAUDE_PRICING_PER_MTOK = {
     # model_id                         : (input $/Mtok, output $/Mtok)
-    "claude-opus-5-5":                     (4.0, 20.0),    # current flagship
+    "claude-opus-5-6":                     (4.0, 20.0),    # current flagship
+    "claude-opus-5-5":                     (4.0, 20.0),    # selectable legacy
     "claude-opus-5":                       (5.0, 25.0),    # prior flagship
     "claude-opus-4-8":                     (5.0, 25.0),    # prior flagship
     "claude-opus-4-7":                     (5.0, 25.0),
@@ -9336,7 +9402,7 @@ class ClaudeCancelled(Exception):
 
 
 def call_claude(system_prompt: str, user_content: str,
-                model: str = CLAUDE_MODEL,
+                model: str | None = None,
                 *,
                 live_search: bool = False,           # accepted for signature parity with call_grok; ignored
                 search_from_date: str | None = None, # accepted for parity; ignored
@@ -9384,7 +9450,9 @@ def call_claude(system_prompt: str, user_content: str,
 
     # Report defaults: enough room for a full dossier (~25–40k chars) without
     # inviting a 10+ minute thinking marathon. Opus 5 thinking is opt-down.
-    _m = (model or CLAUDE_MODEL or "").lower()
+    if not (model or "").strip():
+        model = get_claude_model()
+    _m = (model or get_claude_model() or "").lower()
     _is_opus5 = ("opus-5" in _m) or _m.endswith("opus-5")
     if max_tokens is None:
         max_tokens = int(CLAUDE_REPORT_MAX_TOKENS) if _is_opus5 else max(
@@ -9396,8 +9464,8 @@ def call_claude(system_prompt: str, user_content: str,
     _stream_extra: dict = {}
     if _is_opus5:
         th = CLAUDE_REPORT_THINKING
-        # Opus 5.5 keeps adaptive thinking on. Sending disabled is a 400.
-        if "opus-5-5" in _m:
+        # Opus 5.6 and 5.5 keep adaptive thinking on. Sending disabled is a 400.
+        if claude_thinking_always_on(_m):
             th = "adaptive"
         ef = CLAUDE_REPORT_EFFORT if CLAUDE_REPORT_EFFORT in (
             "low", "medium", "high", "xhigh", "max") else "medium"
@@ -9506,7 +9574,7 @@ def call_claude(system_prompt: str, user_content: str,
 
             short_cutoff = bool(text) and len(text.strip()) < 8000
             if stop_reason == "max_tokens" and _empty_budget_retries < 1 and (not text or short_cutoff):
-                # Opus 5.5 thinking shares max_tokens with the report. An empty
+                # Opus 5.6 / 5.5 thinking shares max_tokens with the report. An empty
                 # or cover-only answer means the budget ran out before the note.
                 _empty_budget_retries += 1
                 new_cap = min(128000, max(max_tokens * 2, 96000))
@@ -11652,7 +11720,7 @@ def _analyze_ticker_impl(ticker: str, *, system_prompt: str, generate_gamma: boo
     if _prov == "grok":
         _model_label = GROK_MODEL
     elif _prov == "claude":
-        _model_label = CLAUDE_MODEL
+        _model_label = get_claude_model()
     elif _prov == "kimi":
         _model_label = KIMI_MODEL
     elif _prov == "deepseek":

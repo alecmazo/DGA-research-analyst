@@ -9663,7 +9663,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui907-20261231-grok-writing"
+WEB_BUILD_VERSION = "ui908-20261231-opus-56"
 
 
 @app.get("/api/build")
@@ -10154,6 +10154,20 @@ async def health():
     }
 
 
+def _desk_claude_model() -> str:
+    getter = getattr(analyst, "get_claude_model", None)
+    if callable(getter):
+        return getter()
+    return getattr(analyst, "CLAUDE_MODEL", "claude-opus-5-6")
+
+
+def _agentic_model() -> str:
+    getter = getattr(analyst, "get_agentic_model", None)
+    if callable(getter):
+        return getter()
+    return _desk_claude_model()
+
+
 @app.get("/api/config/models")
 def config_models():
     """Zero-cost: the LLM model ids actually configured right now (live env
@@ -10161,11 +10175,11 @@ def config_models():
     pricing tables so UI chips re-price themselves on any model change.
     Pure local math — no API calls, no tokens."""
     g_model = getattr(analyst, "GROK_MODEL", "grok")
-    c_model = getattr(analyst, "CLAUDE_MODEL", "claude")
+    c_model = _desk_claude_model()
     out = {
         "grok":    g_model,
         "claude":  c_model,
-        "agentic": _AGENTIC_MODEL,
+        "agentic": _agentic_model(),
         # Option 4 volume harness — never used for full reports / podcast
         "volume":  getattr(analyst, "volume_llm_status", lambda: {})(),
         # Full task → provider matrix (Settings)
@@ -10320,8 +10334,12 @@ def _load_volume_llm_override_from_db() -> None:
     # Dedicated routing key (preferred; supersedes volume-only jobs map)
     try:
         raw2 = _kv_get(_ROUTING_KV_KEY)
-        if isinstance(raw2, dict) and isinstance(raw2.get("routes"), dict):
-            if hasattr(analyst, "set_task_routes"):
+        if isinstance(raw2, dict) and (
+            isinstance(raw2.get("routes"), dict)
+            or raw2.get("grok_effort")
+            or raw2.get("claude_model")
+        ):
+            if isinstance(raw2.get("routes"), dict) and hasattr(analyst, "set_task_routes"):
                 analyst.set_task_routes(raw2["routes"])
                 print(f"[model-routing] routes from DB: {analyst.get_task_routes()}", flush=True)
             if "volume_enabled" in raw2 and raw2["volume_enabled"] is not None:
@@ -10330,6 +10348,12 @@ def _load_volume_llm_override_from_db() -> None:
                 analyst.set_grok_report_effort(raw2.get("grok_effort"))
                 print(
                     f"[model-routing] grok effort from DB: {analyst.get_grok_report_effort()}",
+                    flush=True,
+                )
+            if raw2.get("claude_model") and hasattr(analyst, "set_claude_model"):
+                analyst.set_claude_model(raw2.get("claude_model"))
+                print(
+                    f"[model-routing] claude model from DB: {analyst.get_claude_model()}",
                     flush=True,
                 )
         # Pin Daily Pulse + Market Pulse to DeepSeek even if an older kv
@@ -10363,10 +10387,12 @@ def _persist_volume_llm_settings() -> None:
         effort = "medium"
         if hasattr(analyst, "get_grok_report_effort"):
             effort = analyst.get_grok_report_effort()
+        claude_model = _desk_claude_model()
         _kv_put(_ROUTING_KV_KEY, {
             "routes": routes,
             "volume_enabled": en,
             "grok_effort": effort,
+            "claude_model": claude_model,
             "updated_at": payload["updated_at"],
         })
     except Exception as e:
@@ -10407,10 +10433,11 @@ def set_model_routing(request: Request):
         and "volume_enabled" not in body
         and "enabled" not in body
         and "grok_effort" not in body
+        and "claude_model" not in body
     ):
         raise HTTPException(
             status_code=422,
-            detail="Body must include {routes: {...}}, {volume_enabled: bool}, and/or {grok_effort}",
+            detail="Body must include {routes: {...}}, {volume_enabled: bool}, {grok_effort}, and/or {claude_model}",
         )
     bits = []
     if "volume_enabled" in body or "enabled" in body:
@@ -10424,6 +10451,10 @@ def set_model_routing(request: Request):
         saved = analyst.set_grok_report_effort(body.get("grok_effort"))
         label = {"low": "Low", "medium": "Normal", "high": "High"}.get(saved, saved)
         bits.append(f"Grok effort → {label}")
+    if "claude_model" in body and hasattr(analyst, "set_claude_model"):
+        saved = analyst.set_claude_model(body.get("claude_model"))
+        label = analyst.claude_model_label(saved) if hasattr(analyst, "claude_model_label") else saved
+        bits.append(f"Claude → {label}")
     _persist_volume_llm_settings()
     st = analyst.model_routing_status() if hasattr(analyst, "model_routing_status") else {}
     return {
@@ -32547,16 +32578,10 @@ _podcast_jobs_lock = threading.Lock()
 # answer open-ended research questions. Multi-step + autonomous: the model
 # decides which tools to call and when it has enough to answer.
 #
-# Model: env AGENTIC_MODEL, defaults to the same Opus the rest of the app uses
-# (claude-opus-5-5). Newer Opus uses adaptive
-# thinking + effort instead of budget_tokens — _agentic_thinking_kwargs() already
-# emits {"thinking":{"type":"adaptive"},"output_config":{"effort":"high"}} for
-# opus-5 / opus-4.x, so the loop is 400-free on current Opus.
+# Model: Settings Claude choice, else env AGENTIC_MODEL, else Opus 5.6.
+# Opus 5.6 and 5.5 keep adaptive thinking on. _agentic_thinking_kwargs()
+# emits adaptive + drop_block for those ids so the loop stays 400-free.
 # ═══════════════════════════════════════════════════════════════════════
-_AGENTIC_MODEL = analyst.resolve_agentic_model(
-    os.environ.get("AGENTIC_MODEL"),
-    os.environ.get("CLAUDE_MODEL"),
-)
 _AGENTIC_MAX_STEPS = 12          # hard cap on tool-call rounds (cost guard)
 # Portfolio Strategist reviews a whole book — needs more tool rounds than Q&A.
 # Grok/Kimi/DeepSeek often burn 1 step per name; 12 was too low (ticket d754f5b2).
@@ -32633,13 +32658,13 @@ _agentic_jobs: dict[str, dict] = {}
 def _agentic_thinking_kwargs(model: str) -> dict:
     """Thinking/effort for agentic + strategist Claude calls.
 
-    Opus 5.5 keeps adaptive thinking on ($4 / $20 per million tokens). Opus 5
+    Opus 5.6 and 5.5 keep adaptive thinking on ($4 / $20 per million tokens). Opus 5
     could turn thinking off; that path stays for an env pin on the older id.
     ``thinking: disabled`` requires effort high or below (API 400).
     """
     m = (model or "").lower()
-    if "opus-5-5" in m:
-        # Opus 5.5 binds each thinking block to the prefix that produced it.
+    if "opus-5-5" in m or "opus-5-6" in m:
+        # Opus 5.6 and 5.5 bind each thinking block to the prefix that produced it.
         # Replaying one after tools or the system text change is a 400:
         # "bound to a different conversation". drop_block lets that request
         # finish. The beta header has to ride on the same call.
@@ -33742,11 +33767,11 @@ def _agent_route_and_model(mode: str = "agentic",
             # Advanced agents no longer route through Kimi
             prov = "claude"
     if prov == "grok":
-        return "grok", getattr(analyst, "GROK_MODEL", None) or _AGENTIC_MODEL
+        return "grok", getattr(analyst, "GROK_MODEL", None) or _agentic_model()
     if prov == "deepseek":
         return "deepseek", getattr(analyst, "DEEPSEEK_MODEL", "deepseek-v4-pro")
     # default Claude
-    return "claude", _AGENTIC_MODEL or getattr(analyst, "CLAUDE_MODEL", "claude-opus-5-5")
+    return "claude", _agentic_model() or _desk_claude_model()
 
 
 def _agentic_tools_openai(tools: list) -> list:
@@ -34519,7 +34544,7 @@ def research_agentic_start(req: Request, background_tasks: BackgroundTasks,
     try:
         _prov, _mdl = _agent_route_and_model("agentic", provider_override=_lp or None)
     except Exception:
-        _prov, _mdl = "claude", _AGENTIC_MODEL
+        _prov, _mdl = "claude", _agentic_model()
     if images and _prov == "deepseek":
         return JSONResponse(
             {"ok": False,
@@ -34565,7 +34590,8 @@ def models_check(request: Request):
     if claims.get("role") not in ("gp", "admin"):
         raise HTTPException(403, "GP only")
     import anthropic as _anthropic
-    out = {"ok": True, "configured_agentic_model": _AGENTIC_MODEL}
+    agentic_model = _agentic_model()
+    out = {"ok": True, "configured_agentic_model": agentic_model}
     try:
         client = _anthropic.Anthropic(api_key=analyst.get_claude_api_key(), timeout=120.0)
     except Exception as e:
@@ -34574,7 +34600,7 @@ def models_check(request: Request):
     try:
         ids = [m.id for m in client.models.list()]
         out["available_models"] = ids
-        out["agentic_model_in_list"] = _AGENTIC_MODEL in ids
+        out["agentic_model_in_list"] = agentic_model in ids
     except Exception as e:
         out["list_error"] = str(e)[:200]
         out["available_models"] = []
@@ -34582,7 +34608,7 @@ def models_check(request: Request):
     # 2. ping the configured model with a 1-token call
     try:
         ping = client.messages.create(
-            model=_AGENTIC_MODEL, max_tokens=8,
+            model=agentic_model, max_tokens=8,
             messages=[{"role": "user", "content": "Reply with the single word: ok"}],
         )
         txt = next((b.text for b in ping.content if getattr(b, "type", None) == "text"), "")
@@ -34645,7 +34671,7 @@ def _synthesize_lp_memo(source_text: str, fund_name: str | None = None,
     if snap and snap.get("markdown"):
         ctx += "LIVE BOOK SNAPSHOT (copy into ## Snapshot exactly):\n" + snap["markdown"] + "\n\n"
     user = ctx + "ANALYST MATERIAL TO CONVERT INTO THE MEMO:\n\n" + (source_text or "")[:30000]
-    for mdl in (_AGENTIC_MODEL, _TRANSCRIPT_EXTRACT_MODEL):
+    for mdl in (_agentic_model(), _TRANSCRIPT_EXTRACT_MODEL):
         try:
             resp = client.messages.create(
                 model=mdl, max_tokens=4000,
@@ -35268,7 +35294,7 @@ def _queue_portfolio_strategist(body: dict | None, claims: dict,
     try:
         _prov, _mdl = _agent_route_and_model("strategist", provider_override=_lp or None)
     except Exception:
-        _prov, _mdl = "claude", _AGENTIC_MODEL
+        _prov, _mdl = "claude", _agentic_model()
     print(f"🧭 [strategist] queued {job_id}  {len(tickers)} positions  fund={fund_name} "
           f"provider={_prov} model={_mdl}", flush=True)
     return {"ok": True, "source": "committee", "status": "running",
@@ -35455,7 +35481,7 @@ def research_quarterly_letter(req: Request, background_tasks: BackgroundTasks):
     background_tasks.add_task(_run_agentic_analysis, job_id, question, _QUARTERLY_LETTER_SYSTEM, _strat_tools)
     print(f"🗒️ [qletter] queued {job_id} funds={len(fund_ids)} year={year}", flush=True)
     return {"ok": True, "job_id": job_id, "fund_ids": fund_ids, "book_label": book_label,
-            "year": year, "model": _AGENTIC_MODEL}
+            "year": year, "model": _agentic_model()}
 
 
 # ── Per-fund model: shared firm-wide intro + one section per fund ─────────────
@@ -37770,7 +37796,7 @@ def _extract_transcript_entities(text: str) -> dict:
     snippet = (text or "")[:42000]   # keep the extraction call bounded
     client = _anthropic.Anthropic(api_key=analyst.get_claude_api_key(), timeout=120.0)
     user = f"TRANSCRIPT:\n{snippet}"
-    for mdl in (_TRANSCRIPT_EXTRACT_MODEL, _AGENTIC_MODEL):
+    for mdl in (_TRANSCRIPT_EXTRACT_MODEL, _agentic_model()):
         try:
             resp = client.messages.create(
                 model=mdl, max_tokens=4000,
@@ -40429,7 +40455,7 @@ def transcripts_ask(request: Request):
         raise HTTPException(502, str(exc)[:240]) from exc
     model = {
         "grok": getattr(analyst, "GROK_MODEL", "grok"),
-        "claude": getattr(analyst, "CLAUDE_MODEL", "claude"),
+        "claude": _desk_claude_model(),
         "deepseek": getattr(analyst, "DEEPSEEK_MODEL", "deepseek"),
     }.get(provider, provider)
     return {

@@ -25,7 +25,7 @@ export const DEFAULT_AGENTIC_COST: Record<AgentEngine, CostRange> = {
   deepseek: [0.01, 0.08],
 }
 
-/** Whole-book Portfolio Strategist (Claude Opus 5.5, adaptive thinking, $4 / $20 per MTok) */
+/** Whole-book Portfolio Strategist (Claude Opus 5.6, adaptive thinking, $4 / $20 per MTok) */
 export const DEFAULT_STRATEGIST_COST: Record<AgentEngine, CostRange> = {
   claude: [0.4, 1.2],
   grok: [0.25, 0.8],
@@ -45,6 +45,18 @@ function asRange(v: unknown, fallback: CostRange): CostRange {
     if (!Number.isNaN(lo) && !Number.isNaN(hi) && lo >= 0 && hi >= lo) return [lo, hi]
   }
   return fallback
+}
+
+export function claudeEngineTitle(model?: string, suffix = ''): string {
+  const m = (model || '').toLowerCase()
+  const name = m.includes('opus-5-5')
+    ? 'Claude Opus 5.5'
+    : m.includes('opus-5-6')
+      ? 'Claude Opus 5.6'
+      : model
+        ? `Claude ${model}`
+        : 'Claude Opus 5.6'
+  return suffix ? `${name} · ${suffix}` : name
 }
 
 export function fmtUsd(n: number): string {

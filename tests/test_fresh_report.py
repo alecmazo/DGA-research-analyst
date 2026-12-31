@@ -83,26 +83,33 @@ def test_version_count_is_per_engine():
     assert "claude_version_count" in src
 
 
-def test_opus_5_5_is_the_default_engine():
+def test_opus_5_6_is_the_default_engine():
     analyst = (ROOT / "DGA_analyst.py").read_text()
     start = analyst.index("_STALE_CLAUDE_OPUS")
     end = analyst.index("CLAUDE_MODEL_PIN", start)
-    ns: dict = {}
+    ns: dict = {"os": __import__("os")}
     exec(analyst[start:end], ns)
-    assert ns["resolve_claude_model"]("claude-opus-5") == "claude-opus-5-5"
-    assert ns["resolve_claude_model"]("") == "claude-opus-5-5"
-    assert ns["resolve_claude_model"]("claude-opus-5-5") == "claude-opus-5-5"
+    assert ns["resolve_claude_model"]("claude-opus-5") == "claude-opus-5-6"
+    assert ns["resolve_claude_model"]("") == "claude-opus-5-6"
+    assert ns["resolve_claude_model"]("claude-opus-5-5") == "claude-opus-5-6"
+    assert ns["resolve_claude_model"]("claude-opus-5-6") == "claude-opus-5-6"
     assert ns["resolve_claude_model"]("claude-sonnet-5") == "claude-sonnet-5"
-    assert ns["resolve_agentic_model"]("claude-opus-5", "claude-opus-5") == "claude-opus-5-5"
+    assert ns["resolve_agentic_model"]("claude-opus-5", "claude-opus-5") == "claude-opus-5-6"
+    assert ns["resolve_agentic_model"]("claude-opus-5-5", "claude-opus-5-5") == "claude-opus-5-6"
+    assert '"claude-opus-5-6":' in analyst
     assert '"claude-opus-5-5":' in analyst
     assert "(4.0, 20.0)" in analyst
+    assert "def set_claude_model" in analyst
+    assert "SELECTABLE_CLAUDE_MODELS" in analyst
     assert "https://platform.claude.com/usage" in analyst
     assert "https://console.x.ai/" in analyst
     assert "https://platform.deepseek.com/usage" in analyst
     server = (ROOT / "api/server.py").read_text()
-    assert "resolve_agentic_model" in server
+    assert "get_agentic_model" in server
     assert '"type": "adaptive"' in server
     assert '"prefix_mismatch_behavior": "drop_block"' in server
+    assert '"opus-5-6" in m' in server
+    assert "claude_model" in server
     dec = server.index('@app.get("/api/reports")')
     window = server[dec:dec + 80]
     assert "def list_reports" in window

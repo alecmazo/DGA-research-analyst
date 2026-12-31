@@ -113,6 +113,12 @@ function ScheduleControls({
   )
 }
 
+type ClaudeModelOption = {
+  id: string
+  label?: string
+  rates_usd_per_mtok?: Rates
+}
+
 type Routing = {
   providers?: Record<string, Provider>
   tasks?: Task[]
@@ -120,6 +126,8 @@ type Routing = {
   groups?: string[]
   volume?: VolumeCfg
   grok_effort?: string
+  claude_model?: string
+  claude_model_options?: ClaudeModelOption[]
 }
 
 type VolumeCfg = {
@@ -416,6 +424,51 @@ export function ModelsSection() {
         11:00pm–6:00am PT window ($0 SEC / $0 LLM). Idea Generator is
         retired. Full reports + Agents: Grok · Claude · DeepSeek.
       </p>
+
+      <div className={styles.routeRow}>
+        <div>
+          <div className={styles.routeTitle}>Claude model</div>
+          <div className={styles.routeNote}>
+            Opus 5.6 is the default. Opus 5.5 stays available. Both are $4 input
+            / $20 output per million tokens. Cache read is $0.20. A 5-minute
+            cache write is $5, and a 1-hour cache write is $8.
+          </div>
+        </div>
+        <div style={{ textAlign: 'right' }}>
+          <select
+            className={styles.select}
+            style={{ minWidth: 180, height: 30, fontWeight: 700 }}
+            value={
+              routing?.claude_model === 'claude-opus-5-5'
+                ? 'claude-opus-5-5'
+                : 'claude-opus-5-6'
+            }
+            disabled={busy}
+            aria-label="Claude model"
+            onChange={(e) => void setRoutingConfig({ claude_model: e.target.value })}
+          >
+            {(routing?.claude_model_options?.length
+              ? routing.claude_model_options
+              : [
+                  { id: 'claude-opus-5-6', label: 'Claude Opus 5.6', rates_usd_per_mtok: { input: 4, output: 20 } },
+                  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5', rates_usd_per_mtok: { input: 4, output: 20 } },
+                ]
+            ).map((opt) => {
+              const rates = opt.rates_usd_per_mtok
+              const price =
+                rates?.input != null
+                  ? ` · $${Number(rates.input).toFixed(0)} / $${Number(rates.output ?? 0).toFixed(0)}`
+                  : ''
+              return (
+                <option key={opt.id} value={opt.id}>
+                  {(opt.label || opt.id).replace(/^Claude /, '')}
+                  {price}
+                </option>
+              )
+            })}
+          </select>
+        </div>
+      </div>
 
       <div className={styles.routeRow}>
         <div>

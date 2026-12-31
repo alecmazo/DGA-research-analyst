@@ -9,6 +9,7 @@ import { useAnalysisScene } from '@/hooks/useAnalysisScene'
 import { inferSceneEngine, type SceneEngine } from '@/lib/analysisScene'
 import {
   DEFAULT_REPORT_COST,
+  claudeEngineTitle,
   fmtUsd,
   sumRanges,
   useCostCatalog,
@@ -16,7 +17,7 @@ import {
 import styles from './deskWidgets.module.css'
 
 const ENGINES: { id: LlmProvider; label: string; title: string }[] = [
-  { id: 'claude', label: 'Claude', title: 'Claude Opus 5.5' },
+  { id: 'claude', label: 'Claude', title: 'Claude Opus 5.6' },
   { id: 'grok', label: 'Grok', title: 'Grok 4.7' },
   { id: 'deepseek', label: 'DeepSeek', title: 'DeepSeek' },
   { id: 'kimi', label: 'Kimi', title: 'Kimi' },
@@ -663,7 +664,7 @@ export function AnalyzeCard({
                 }}
                 disabled={running}
                 aria-pressed={on}
-                title={`${e.title} · ${on ? 'selected' : 'off'} · click to toggle`}
+                title={`${e.id === 'claude' ? claudeEngineTitle(costs.models.claude) : e.title} · ${on ? 'selected' : 'off'} · click to toggle`}
               >
                 {e.label}
               </button>
