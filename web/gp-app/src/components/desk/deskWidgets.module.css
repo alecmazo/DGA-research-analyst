@@ -934,6 +934,7 @@
 
 .tgtG,
 .tgtC,
+.tgtO,
 .tgtMark {
   display: inline-block;
   min-width: 14px;
@@ -950,6 +951,10 @@
 }
 .tgtC {
   background: #d97706;
+}
+.tgtO {
+  background: #f5c542;
+  color: #07111d;
 }
 .tgtLocal {
   background: #0f766e;

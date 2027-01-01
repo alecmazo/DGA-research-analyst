@@ -58,4 +58,4 @@ def test_llm_api_error_text_reads_xai_string_body():
             self.body = "Duplicate tool names: web_search"
 
     assert "Duplicate tool names" in fn(Fake())
-    assert 'WEB_BUILD_VERSION = "ui910-20261231-account-reports"' in src
+    assert 'WEB_BUILD_VERSION = "ui911-20261231-saved-astra"' in src

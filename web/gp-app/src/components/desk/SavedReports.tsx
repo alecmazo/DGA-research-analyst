@@ -397,17 +397,29 @@ export function SavedReports({
                 rep.claude_price_target != null
                   ? Number(rep.claude_price_target)
                   : null
-              const bothEngines = grokPt != null && claudePt != null
+              const astraPt =
+                rep.astra_price_target != null
+                  ? Number(rep.astra_price_target)
+                  : null
               const grokUp = liveUpside(grokPt, price, rep.grok_upside_pct)
               const claudeUp = liveUpside(claudePt, price, rep.claude_upside_pct)
+              const astraUp = liveUpside(astraPt, price, rep.astra_upside_pct)
+              const engineLines = [
+                grokPt != null ? { mark: 'G', cls: styles.tgtG, title: 'Grok 12m PT vs live last', pt: grokPt, up: grokUp } : null,
+                claudePt != null ? { mark: 'C', cls: styles.tgtC, title: 'Claude 12m PT vs live last', pt: claudePt, up: claudeUp } : null,
+                astraPt != null ? { mark: 'O', cls: styles.tgtO, title: 'GPT Astra 12m PT vs live last', pt: astraPt, up: astraUp } : null,
+              ].filter((line): line is { mark: string; cls: string; title: string; pt: number; up: number | null } => line != null)
+              const showEngineStack = engineLines.length > 1 || astraPt != null
               const target =
                 grokPt != null
                   ? grokPt
                   : claudePt != null
                     ? claudePt
-                    : rep.price_target != null
-                      ? Number(rep.price_target)
-                      : null
+                    : astraPt != null
+                      ? astraPt
+                      : rep.price_target != null
+                        ? Number(rep.price_target)
+                        : null
               const upside = liveUpside(target, price, rep.upside_pct)
               const runMs = freshnessMs(rep)
               const runIso = runMs ? new Date(runMs).toISOString() : rep.last_attempt_at
@@ -436,7 +448,7 @@ export function SavedReports({
                           >
                             ⚠
                           </span>
-                        ) : (rep.providers || []).length || grokPt != null || claudePt != null ? (
+                        ) : (rep.providers || []).length || grokPt != null || claudePt != null || astraPt != null ? (
                           <>
                             <span title="OK">✅</span>
                             {failed && (
@@ -572,24 +584,18 @@ export function SavedReports({
                             {fmtPct(liveUpside(rep.ms_price_target, price, null))}
                           </div>
                         </button>
-                      ) : bothEngines ? (
+                      ) : showEngineStack ? (
                         <div className={styles.tgtStack}>
-                          <div className={styles.tgtLine} title="Grok 12m PT vs live last">
-                            <div className={styles.tgtPx}>
-                              <span className={styles.tgtG}>G</span> {fmtTgt(grokPt)}
+                          {engineLines.map((line) => (
+                            <div key={line.mark} className={styles.tgtLine} title={line.title}>
+                              <div className={styles.tgtPx}>
+                                <span className={line.cls}>{line.mark}</span> {fmtTgt(line.pt)}
+                              </div>
+                              <div className={`tabular ${styles.tgtUp} ${pctClass(line.up)}`}>
+                                {fmtPct(line.up)}
+                              </div>
                             </div>
-                            <div className={`tabular ${styles.tgtUp} ${pctClass(grokUp)}`}>
-                              {fmtPct(grokUp)}
-                            </div>
-                          </div>
-                          <div className={styles.tgtLine} title="Claude 12m PT vs live last">
-                            <div className={styles.tgtPx}>
-                              <span className={styles.tgtC}>C</span> {fmtTgt(claudePt)}
-                            </div>
-                            <div className={`tabular ${styles.tgtUp} ${pctClass(claudeUp)}`}>
-                              {fmtPct(claudeUp)}
-                            </div>
-                          </div>
+                          ))}
                         </div>
                       ) : (
                         <>
