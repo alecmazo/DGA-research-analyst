@@ -20,6 +20,11 @@ def test_analyze_card_reattaches_live_job():
     assert "load Financials" in src
     assert "generate reports" in src
     assert "A deploy stops a run that is still going" in src
+    assert "heroNoteBtn" in src
+    assert "How Analyze runs" in src
+    assert "heroDisclaimer" not in src
+    assert "⚡ RUN" not in src
+    assert ">Run<" in src or "{running ? 'Running' : 'Run'}" in src
 
 
 def test_poll_job_honors_abort_signal():
@@ -33,7 +38,7 @@ def test_list_jobs_route_exists():
     src = (ROOT / "api/server.py").read_text(encoding="utf-8")
     assert '@app.get("/api/jobs")' in src
     assert "def list_jobs" in src
-    assert 'WEB_BUILD_VERSION = "ui913-20270101-analyze-disclaimer"' in src
+    assert 'WEB_BUILD_VERSION = "ui914-20270101-analyze-note"' in src
     analyst = (ROOT / "DGA_analyst.py").read_text(encoding="utf-8")
     assert '_optional_env("GROK_MODEL", "grok-4.7")' in analyst
     assert '"agentic"' in analyst and '"default": "claude"' in analyst

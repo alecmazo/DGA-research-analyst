@@ -490,6 +490,7 @@ same repo is worked on the Mac mini at home, a laptop, and Railway deploys.
 | **Saved Astra** | **`ui911-20261231-saved-astra`** | Saved Reports shows O for GPT Astra with that model's 12-month target and upside. |
 | **Grok timeout** | **`ui912-20261231-grok-timeout`** | Analyze Grok builds an httpx2 timeout, so the OpenAI SDK no longer rejects the call as an invalid timeout. |
 | **Analyze disclaimer** | **`ui913-20270101-analyze-disclaimer`** | Analyze Ticker says the run stays on the server, so Desk can be left for Accounts, Financials, and report generation. |
+| **Analyze note** | **`ui914-20270101-analyze-note`** | The Analyze run note stays collapsed behind an asterisk next to Run. Hover or click opens it. Run is a plain labeled button. |
 | **Railway Pro** | (hosting, no build bump) | Workspace is Pro as of 2026-10-22, upgraded from Hobby. Single-process start and malloc trim stay. |
 | **Mobile Markets news** | phone OTA `mobile-ui32-markets-news-20261015` (no WEB_BUILD_VERSION bump) | Earnings and Market Wire moved from Research to Markets. Daily Brief removed from Markets. Market Pulse is GET /api/market/pulse (Yahoo/Google RSS, no LLM), ranked by |day %|. Desktop unchanged. |
 | **Mobile podcasts** | phone OTA `mobile-ui33-podcast-shows-20261026` (no WEB_BUILD_VERSION bump) | The phone player has DGA HiTech and Systems Over Goals Daily. Each episode plays its own file. Daily rows show the episode title. |
@@ -700,4 +701,4 @@ On This Mac, the card under Compare builds a ten-name book from saved local note
 - UI: Saved Reports `vN` / Δ pills; report modal delta banner + thesis timeline; Financials Value Rank spark from `ticker_metric_snapshots`.
 - APIs: `GET /api/report/{ticker}/history`, `GET /api/report/{ticker}/version/{id}`.
 
-*Last updated: 2027-01-01 · Agent: Cursor · Built: `ui913-20270101-analyze-disclaimer` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui914-YYYYMMDD-slug`*
+*Last updated: 2027-01-01 · Agent: Cursor · Built: `ui914-20270101-analyze-note` · Railway workspace Pro (from Hobby) · Phone install: TestFlight · Next: `ui915-YYYYMMDD-slug`*

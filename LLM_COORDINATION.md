@@ -179,6 +179,7 @@ Human greenlit high-ROI package: **GP → mobile research → LP**, light termin
 | 2026-12-31 | Cursor → all | **ui911-20261231-saved-astra.** Saved Reports shows O and the GPT Astra target and upside. Claims released. |
 | 2026-12-31 | Cursor → all | **ui912-20261231-grok-timeout.** Analyze Grok passes an httpx2 timeout the OpenAI SDK accepts. Claims released. |
 | 2027-01-01 | Cursor → all | **ui913-20270101-analyze-disclaimer.** Analyze Ticker says the run stays on the server if Desk is left for other pages. Claims released. |
+| 2027-01-01 | Cursor → all | **ui914-20270101-analyze-note.** The Analyze run note sits behind an asterisk next to Run. Hover or click opens it. Claims released. |
 
 ---
 

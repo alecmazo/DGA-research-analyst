@@ -172,9 +172,21 @@ export function AnalyzeCard({
   const [showProg, setShowProg] = useState(false)
   const [activeJobId, setActiveJobId] = useState<string | null>(null)
   const [canceling, setCanceling] = useState(false)
+  const [notePinned, setNotePinned] = useState(false)
+  const [noteHover, setNoteHover] = useState(false)
+  const noteOpen = notePinned || noteHover
   const [sceneEngine, setSceneEngine] = useState<SceneEngine>('grok')
   const pollAbort = useRef<AbortController | null>(null)
   const following = useRef(false)
+  const noteHoverTimer = useRef<number>(0)
+  const showNote = () => {
+    window.clearTimeout(noteHoverTimer.current)
+    setNoteHover(true)
+  }
+  const hideNote = () => {
+    window.clearTimeout(noteHoverTimer.current)
+    noteHoverTimer.current = window.setTimeout(() => setNoteHover(false), 160)
+  }
 
   useAnalysisScene(
     'analyze',
@@ -537,11 +549,6 @@ export function AnalyzeCard({
   return (
     <div className={`${styles.heroCard} ${bare ? styles.heroBare : ''}`}>
       {!bare && <div className={styles.heroLabel}>Analyze Ticker</div>}
-      <p className={styles.heroDisclaimer}>
-        Analyze runs on the server. You can leave Desk, open Accounts, load Financials,
-        generate reports, and open a saved report while it works. Return to Desk to see
-        progress. Cancel stops the run. A deploy stops a run that is still going.
-      </p>
       <div className={styles.heroRow}>
         <input
           className={styles.heroInput}
@@ -555,21 +562,50 @@ export function AnalyzeCard({
           }}
           disabled={running}
         />
-        <Button
-          variant="primary"
-          size="sm"
-          onClick={() => void runAnalysis()}
-          disabled={running}
-          className={styles.heroRun}
-        >
-          {running ? '…' : '⚡ RUN'}
-        </Button>
+        <div className={styles.heroRunWrap}>
+          <Button
+            variant="primary"
+            size="md"
+            onClick={() => void runAnalysis()}
+            disabled={running}
+            className={styles.heroRun}
+          >
+            {running ? 'Running' : 'Run'}
+          </Button>
+          <button
+            type="button"
+            className={styles.heroNoteBtn}
+            aria-label="How Analyze runs"
+            aria-expanded={noteOpen}
+            aria-controls="analyze-run-note"
+            onClick={() => setNotePinned((open) => !open)}
+            onMouseEnter={showNote}
+            onMouseLeave={hideNote}
+            onFocus={showNote}
+            onBlur={hideNote}
+          >
+            *
+          </button>
+        </div>
         {running && activeJobId && (
-          <Button variant="ghost" size="sm" onClick={() => void cancel()} disabled={canceling}>
-            {canceling ? 'Canceling…' : '✕ Cancel'}
+          <Button variant="ghost" size="sm" onClick={() => void cancel()} disabled={canceling} className={styles.heroCancel}>
+            {canceling ? 'Canceling…' : 'Cancel'}
           </Button>
         )}
       </div>
+      {noteOpen && (
+        <p
+          id="analyze-run-note"
+          className={styles.heroNote}
+          role="note"
+          onMouseEnter={showNote}
+          onMouseLeave={hideNote}
+        >
+          Analyze runs on the server. You can leave Desk, open Accounts, load Financials,
+          generate reports, and open a saved report while it works. Return to Desk to see
+          progress. Cancel stops the run. A deploy stops a run that is still going.
+        </p>
+      )}
 
       {showProg && (
         <div className={styles.heroProg}>
