@@ -38,7 +38,7 @@ def test_list_jobs_route_exists():
     src = (ROOT / "api/server.py").read_text(encoding="utf-8")
     assert '@app.get("/api/jobs")' in src
     assert "def list_jobs" in src
-    assert 'WEB_BUILD_VERSION = "ui914-20270101-analyze-note"' in src
+    assert 'WEB_BUILD_VERSION = "ui915-20270101-dga-score-astra"' in src
     analyst = (ROOT / "DGA_analyst.py").read_text(encoding="utf-8")
     assert '_optional_env("GROK_MODEL", "grok-4.7")' in analyst
     assert '"agentic"' in analyst and '"default": "claude"' in analyst

@@ -165,6 +165,7 @@ export type Dashboard = {
   targets?: {
     grok?: number | null
     claude?: number | null
+    astra?: number | null
     local?: number | null
     as_of?: string | null
   }

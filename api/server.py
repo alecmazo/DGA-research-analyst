@@ -9665,7 +9665,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui914-20270101-analyze-note"
+WEB_BUILD_VERSION = "ui915-20270101-dga-score-astra"
 
 
 @app.get("/api/build")
@@ -11279,6 +11279,14 @@ def local_reports_list(request: Request):
                     }],
                     "version_count": 1,
                 })
+    try:
+        _reports_attach_store_prices(rows)
+    except Exception:
+        pass
+    try:
+        _attach_report_dga_scores(rows)
+    except Exception as exc:
+        print(f"[local] dga score failed: {exc!s:.140}", flush=True)
     return rows
 
 
@@ -20085,6 +20093,14 @@ def list_reports(request: Request = None):
     if request is not None and _request_is_demo(request):
         demo = list(_demo_reports_mem().get("slim") or [])
         demo.sort(key=_report_freshness_key, reverse=True)
+        try:
+            _reports_attach_store_prices(demo)
+        except Exception:
+            pass
+        try:
+            _attach_report_dga_scores(demo)
+        except Exception as exc:
+            print(f"[list_reports] demo dga score: {exc!s:.120}", flush=True)
         return demo
 
     force = bool(getattr(_REPORTS_LIST_FORCE, "on", False))
@@ -20341,6 +20357,10 @@ def list_reports(request: Request = None):
                         _reports_attach_store_prices(out)
                     except Exception as e:
                         print(f"[list_reports] quote enrich failed: {e!s:.140}", flush=True)
+                    try:
+                        _attach_report_dga_scores(out)
+                    except Exception as e:
+                        print(f"[list_reports] dga score failed: {e!s:.140}", flush=True)
                     out.sort(key=_report_freshness_key, reverse=True)
                     _REPORTS_LIST_CACHE["rows"] = out
                     _REPORTS_LIST_CACHE["ts"] = time.time()

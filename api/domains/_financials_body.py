@@ -4950,7 +4950,7 @@ def _dga_score_from_annuals(annuals: list,
     predictability = round(sum(pred_parts) / len(pred_parts)) if pred_parts else None
 
     value_score = None
-    value_note = "No saved Grok/Claude target — value dropped, other weights scaled"
+    value_note = "No saved Grok, Claude, or Astra target — value dropped, other weights scaled"
     try:
         px = float(price) if price is not None else None
         dv = float(dga_value) if dga_value is not None else None
@@ -5101,17 +5101,20 @@ def _dga_score_universe(min_score: float = _DGA_SCORED_MIN,
                 if sym:
                     meta[sym] = dict(r)
             cur.execute("""
-                SELECT ticker, price_target, claude_price_target
+                SELECT ticker, price_target, claude_price_target, astra_price_target
                   FROM analyst_reports
                  WHERE archived IS NOT TRUE
             """)
+            from api.domains.dga_value import dga_value_from_engine_targets
             for r in cur.fetchall() or []:
                 tk = (r.get("ticker") or "").strip().upper()
-                tgts = [_dash_f(r.get("price_target")),
-                        _dash_f(r.get("claude_price_target"))]
-                tgts = [t for t in tgts if t and t > 0]
-                if tk and tgts:
-                    dga_val[tk] = sum(tgts) / len(tgts)
+                value = dga_value_from_engine_targets(
+                    r.get("price_target"),
+                    r.get("claude_price_target"),
+                    r.get("astra_price_target"),
+                )
+                if tk and value is not None:
+                    dga_val[tk] = value
     except Exception as e:
         print(f"[dga-score] universe load failed: {e!s:.160}", flush=True)
         return list(cached)[:limit] if cached else []
@@ -5709,11 +5712,202 @@ def _schedule_dash_forecast(tk: str, pt: str, args: dict) -> None:
     threading.Thread(target=_run, daemon=True, name=f"fin-fwd-{tk}").start()
 
 
+def _dash_engine_targets(tk: str) -> dict:
+    """Saved Grok, Claude, and Astra targets for one ticker."""
+    out = {"grok": None, "claude": None, "astra": None, "as_of": None, "rating": None}
+    if not (_PSYCOPG2_OK and os.environ.get("DATABASE_URL")):
+        return out
+    try:
+        with _fund_conn() as conn, conn.cursor(cursor_factory=_RealDictCursor) as cur:
+            cur.execute(
+                """SELECT price_target, claude_price_target, astra_price_target,
+                          rating, claude_rating, astra_rating, generated_at,
+                          claude_generated_at, astra_generated_at
+                     FROM analyst_reports
+                    WHERE ticker=%s AND archived IS NOT TRUE
+                    LIMIT 1""",
+                (tk,),
+            )
+            row = cur.fetchone()
+    except Exception as exc:
+        print(f"[fin-dash] targets lookup failed {tk}: {exc!s:.120}", flush=True)
+        return out
+    if not row:
+        return out
+    out["grok"] = _dash_f(row.get("price_target"))
+    out["claude"] = _dash_f(row.get("claude_price_target"))
+    out["astra"] = _dash_f(row.get("astra_price_target"))
+    out["rating"] = row.get("rating") or row.get("claude_rating") or row.get("astra_rating")
+    stamps = [
+        row.get("generated_at"),
+        row.get("claude_generated_at"),
+        row.get("astra_generated_at"),
+    ]
+    latest = None
+    for stamp in stamps:
+        if stamp is None:
+            continue
+        if latest is None or stamp > latest:
+            latest = stamp
+    if latest is not None and hasattr(latest, "isoformat"):
+        out["as_of"] = latest.isoformat()
+    elif latest is not None:
+        out["as_of"] = str(latest)
+    return out
+
+
+def _dash_verdict(price, dga_value) -> str | None:
+    if not dga_value or not price or price <= 0:
+        return None
+    prem = price / dga_value - 1.0
+    if prem <= -0.30:
+        return "Significantly Undervalued"
+    if prem <= -0.10:
+        return "Undervalued"
+    if prem < 0.10:
+        return "Fairly Valued"
+    if prem < 0.30:
+        return "Overvalued"
+    return "Significantly Overvalued"
+
+
+def _refresh_dash_engine_targets(body: dict, tk: str) -> dict:
+    """Keep a cached dashboard on the current Grok, Claude, and Astra mean."""
+    if not isinstance(body, dict) or not body.get("ok"):
+        return body
+    from api.domains.dga_value import dga_value_from_engine_targets
+    engine = _dash_engine_targets(tk)
+    dga_value = dga_value_from_engine_targets(engine["grok"], engine["claude"], engine["astra"])
+    body["dga_value"] = dga_value
+    body["rating"] = engine["rating"] or body.get("rating")
+    targets = dict(body.get("targets") or {})
+    targets["grok"] = engine["grok"]
+    targets["claude"] = engine["claude"]
+    targets["astra"] = engine["astra"]
+    if engine["as_of"]:
+        targets["as_of"] = engine["as_of"]
+    body["targets"] = targets
+    price = body.get("price")
+    try:
+        price_f = float(price) if price is not None else None
+    except (TypeError, ValueError):
+        price_f = None
+    body["verdict"] = _dash_verdict(price_f, dga_value)
+    keep = []
+    for anchor in body.get("valuation") or []:
+        label = (anchor or {}).get("label")
+        if label in (
+            "DGA Value (mean of targets)",
+            "Grok target",
+            "Claude target",
+            "Astra target",
+            "Local target",
+        ):
+            continue
+        keep.append(anchor)
+    head = []
+    if dga_value is not None:
+        head.append({"label": "DGA Value (mean of targets)", "value": dga_value, "kind": "dga"})
+    for label, value in (
+        ("Grok target", engine["grok"]),
+        ("Claude target", engine["claude"]),
+        ("Astra target", engine["astra"]),
+    ):
+        if value is not None and value > 0:
+            head.append({"label": label, "value": round(float(value), 2), "kind": "target"})
+    body["valuation"] = head + keep
+    return body
+
+
+def _attach_report_dga_scores(rows: list) -> None:
+    """DGA score for each saved-report ticker, from stored annuals and the live last.
+
+    One financials read and one target read. No Yahoo. A ticker with no
+    stored annuals stays blank.
+    """
+    wanted = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        tk = str(row.get("ticker") or "").strip().upper()
+        if tk and tk not in wanted:
+            wanted.append(tk)
+    if not wanted or not (_PSYCOPG2_OK and os.environ.get("DATABASE_URL")):
+        return
+    from collections import defaultdict
+    from api.domains.dga_value import dga_value_from_engine_targets
+
+    annuals: dict[str, list] = defaultdict(list)
+    targets: dict[str, dict] = {}
+    try:
+        with _fund_conn() as conn, conn.cursor(cursor_factory=_RealDictCursor) as cur:
+            cur.execute(
+                """
+                SELECT ticker, fy, period_end, revenue, net_income, operating_income,
+                       free_cash_flow, net_margin, stockholders_equity, total_assets,
+                       total_debt, long_term_debt, short_term_debt, cash,
+                       short_term_investments, lease_liability, lease_liability_current,
+                       lease_liability_noncurrent
+                  FROM company_financials
+                 WHERE period_type = 'annual' AND ticker = ANY(%s)
+                 ORDER BY ticker, period_end DESC NULLS LAST
+                """,
+                (wanted,),
+            )
+            for raw in cur.fetchall() or []:
+                tk = str(raw.get("ticker") or "").strip().upper()
+                if tk:
+                    annuals[tk].append(dict(raw))
+            cur.execute(
+                """
+                SELECT ticker, price_target, claude_price_target, astra_price_target
+                  FROM analyst_reports
+                 WHERE archived IS NOT TRUE AND ticker = ANY(%s)
+                """,
+                (wanted,),
+            )
+            for raw in cur.fetchall() or []:
+                tk = str(raw.get("ticker") or "").strip().upper()
+                if tk:
+                    targets[tk] = dict(raw)
+    except Exception as exc:
+        print(f"[reports] dga score load failed: {exc!s:.160}", flush=True)
+        return
+
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        tk = str(row.get("ticker") or "").strip().upper()
+        if not tk:
+            continue
+        newest = _fin_dedupe_annual_rows(annuals.get(tk) or [])
+        series = list(reversed(newest))[-12:]
+        price = row.get("current_price")
+        try:
+            price_f = float(price) if price is not None else None
+        except (TypeError, ValueError):
+            price_f = None
+        hit = targets.get(tk) or {}
+        dga_value = dga_value_from_engine_targets(
+            hit.get("price_target") if hit else row.get("grok_price_target"),
+            hit.get("claude_price_target") if hit else row.get("claude_price_target"),
+            hit.get("astra_price_target") if hit else row.get("astra_price_target"),
+        )
+        try:
+            scored = _dga_score_from_annuals(series, price=price_f, dga_value=dga_value)
+            total = scored.get("total")
+            row["dga_score"] = int(total) if total is not None else None
+        except Exception as exc:
+            print(f"[reports] dga score {tk}: {exc!s:.120}", flush=True)
+            row["dga_score"] = None
+        row["dga_value"] = dga_value
+
+
 def _dash_local_target(tk: str):
     """12-month target from a saved local note. GPT-oss wins when it has one.
 
-    DGA Value stays the mean of the Grok and Claude targets. This number is
-    only a line on that card.
+    DGA Value is the mean of the available Grok, Claude, and Astra targets.
+    This local number is only a line on that card.
     """
     if not (_PSYCOPG2_OK and os.environ.get("DATABASE_URL")):
         return None
@@ -5766,7 +5960,7 @@ def _dash_local_target(tk: str):
 
 
 def _with_local_target(body: dict, tk: str) -> dict:
-    """Put Local target on the DGA Value card, after Grok and Claude."""
+    """Put Local target on the DGA Value card, after Grok, Claude, and Astra."""
     if not isinstance(body, dict) or not body.get("ok"):
         return body
     pt = _dash_local_target(tk)
@@ -5781,7 +5975,7 @@ def _with_local_target(body: dict, tk: str) -> dict:
         item = {"label": "Local target", "value": round(float(pt), 2), "kind": "target"}
         insert_at = len(valuation)
         for i, anchor in enumerate(valuation):
-            if (anchor or {}).get("label") in ("Grok target", "Claude target"):
+            if (anchor or {}).get("label") in ("Grok target", "Claude target", "Astra target"):
                 insert_at = i + 1
         valuation.insert(insert_at, item)
     body["valuation"] = valuation
@@ -5791,7 +5985,7 @@ def _with_local_target(body: dict, tk: str) -> dict:
 @app.get("/api/financials/{ticker}/dashboard")
 def financials_dashboard(ticker: str, request: Request, period_type: str = "annual"):
     """Chart-ready company dashboard: fundamentals series, ROIC/WACC, DGA Score,
-    DGA Value (mean of saved Grok/Claude targets), valuation anchors, TTM block,
+    DGA Value (mean of available Grok, Claude, and Astra targets), valuation anchors, TTM block,
     and sector peer comps. No LLM tokens. Annual forecast bars come from the
     Yahoo cache when it is warm; a cold cache paints stored years and fills
     the hollow bars off this request. Not on the quarterly path."""
@@ -5813,7 +6007,7 @@ def financials_dashboard(ticker: str, request: Request, period_type: str = "annu
             body["price"] = move["price"]
         body["price_change"] = move["price_change"]
         body["price_change_pct"] = move["price_change_pct"]
-        return _with_local_target(body, tk)
+        return _with_local_target(_refresh_dash_engine_targets(body, tk), tk)
 
     # One store read (was 3× SELECT *). Split + annual de-dupe in process.
     raw_all = [r for r in _fin_rows_for_ticker(tk, "all")]
@@ -5835,27 +6029,14 @@ def financials_dashboard(ticker: str, request: Request, period_type: str = "annu
     price = move["price"]
     price_change = move["price_change"]
     price_change_pct = move["price_change_pct"]
-    pt_grok = pt_claude = None
-    targets_asof = None
-    rating = None
-    try:
-        with _fund_conn() as conn, conn.cursor(cursor_factory=_RealDictCursor) as cur:
-            cur.execute("""SELECT price_target, claude_price_target, rating,
-                                  claude_rating, generated_at
-                             FROM analyst_reports
-                            WHERE ticker=%s AND archived IS NOT TRUE
-                            LIMIT 1""", (tk,))
-            r = cur.fetchone()
-            if r:
-                pt_grok   = _dash_f(r.get("price_target"))
-                pt_claude = _dash_f(r.get("claude_price_target"))
-                rating    = r.get("rating") or r.get("claude_rating")
-                targets_asof = (r["generated_at"].isoformat()
-                                if r.get("generated_at") else None)
-    except Exception as _e:
-        print(f"[fin-dash] targets lookup failed {tk}: {_e!s:.120}", flush=True)
-    _tgts = [t for t in (pt_grok, pt_claude) if t and t > 0]
-    dga_value = round(sum(_tgts) / len(_tgts), 2) if _tgts else None
+    engine = _dash_engine_targets(tk)
+    pt_grok = engine["grok"]
+    pt_claude = engine["claude"]
+    pt_astra = engine["astra"]
+    targets_asof = engine["as_of"]
+    rating = engine["rating"]
+    from api.domains.dga_value import dga_value_from_engine_targets
+    dga_value = dga_value_from_engine_targets(pt_grok, pt_claude, pt_astra)
 
     # ── Per-period series with computed ROIC / WACC / share Δ ───
     series = []
@@ -6070,6 +6251,7 @@ def financials_dashboard(ticker: str, request: Request, period_type: str = "annu
     _anchor("DGA Value (mean of targets)", dga_value, "dga")
     _anchor("Grok target", pt_grok, "target")
     _anchor("Claude target", pt_claude, "target")
+    _anchor("Astra target", pt_astra, "target")
     if eps and eps > 0 and bvps and bvps > 0:
         _anchor("Graham Number", (22.5 * eps * bvps) ** 0.5)
     if eps and eps > 0:
@@ -6094,14 +6276,7 @@ def financials_dashboard(ticker: str, request: Request, period_type: str = "annu
         _anchor("DCF (FCF, 10% disc.)", pv)
 
     # Verdict vs DGA Value
-    verdict = None
-    if dga_value and price and price > 0:
-        prem = price / dga_value - 1.0
-        verdict = ("Significantly Undervalued" if prem <= -0.30 else
-                   "Undervalued"               if prem <= -0.10 else
-                   "Fairly Valued"             if prem <  0.10  else
-                   "Overvalued"                if prem <  0.30  else
-                   "Significantly Overvalued")
+    verdict = _dash_verdict(price, dga_value)
 
     # ── Ranking cards — PEG uses rev (or NI) CAGR, NOT FCF growth ──
     anchor_map = {a["label"]: a["value"] for a in valuation}
@@ -6211,7 +6386,12 @@ def financials_dashboard(ticker: str, request: Request, period_type: str = "annu
             "price_change_pct": price_change_pct,
             "rating": rating,
             "dga_value": dga_value, "verdict": verdict,
-            "targets": {"grok": pt_grok, "claude": pt_claude, "as_of": targets_asof},
+            "targets": {
+                "grok": pt_grok,
+                "claude": pt_claude,
+                "astra": pt_astra,
+                "as_of": targets_asof,
+            },
             "key_metrics": key_metrics,
             "ttm": ttm,
             "peers": peers,

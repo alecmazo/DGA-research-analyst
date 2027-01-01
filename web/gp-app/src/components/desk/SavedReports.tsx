@@ -560,6 +560,14 @@ export function SavedReports({
                     <td className={styles.num}>
                       <div className={styles.numPrimary}>{fmtPx(price)}</div>
                       <div className={`tabular ${pctClass(pct)}`}>{fmtPct(pct)}</div>
+                      <div
+                        className={styles.dgaScore}
+                        title="DGA score from the financials, the live last, and DGA Value"
+                      >
+                        {rep.dga_score != null && Number.isFinite(Number(rep.dga_score))
+                          ? `DGA ${Math.round(Number(rep.dga_score))}`
+                          : 'DGA —'}
+                      </div>
                     </td>
                     <td className={styles.num}>
                       {local ? (

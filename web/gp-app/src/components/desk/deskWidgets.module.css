@@ -751,6 +751,14 @@
   color: var(--text-primary);
 }
 
+.dgaScore {
+  margin-top: 1px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--text-secondary);
+}
+
 .repTkRow {
   display: inline-flex;
   align-items: center;

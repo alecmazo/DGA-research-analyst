@@ -539,7 +539,8 @@ export function CompanyDashboard({
               </div>
               <div className={styles.targetsLine}>
                 Targets — Grok: {tg.grok != null ? `$${tg.grok}` : '—'} · Claude:{' '}
-                {tg.claude != null ? `$${tg.claude}` : '—'} · Local:{' '}
+                {tg.claude != null ? `$${tg.claude}` : '—'} · Astra:{' '}
+                {tg.astra != null ? `$${tg.astra}` : '—'} · Local:{' '}
                 {tg.local != null ? `$${tg.local}` : '—'}
                 {tg.as_of && (
                   <>

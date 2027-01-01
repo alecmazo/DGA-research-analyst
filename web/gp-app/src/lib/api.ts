@@ -682,6 +682,9 @@ export type SavedReport = {
   kimi_price_target?: number | null
   deepseek_price_target?: number | null
   astra_price_target?: number | null
+  /** DGA Score 0–100 from stored annuals, the live last, and DGA Value. */
+  dga_score?: number | null
+  dga_value?: number | null
   kimi_upside_pct?: number | null
   deepseek_upside_pct?: number | null
   astra_upside_pct?: number | null

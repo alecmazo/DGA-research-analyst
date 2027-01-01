@@ -35,4 +35,5 @@ def test_local_page_compares_desk_and_local_reports():
     fin = (ROOT / "api/domains/_financials_body.py").read_text(encoding="utf-8")
     assert '"Local target"' in fin
     assert "def _with_local_target" in fin
-    assert "_tgts = [t for t in (pt_grok, pt_claude)" in fin
+    assert "dga_value_from_engine_targets(pt_grok, pt_claude, pt_astra)" in fin
+    assert '"Astra target"' in fin
