@@ -934,6 +934,23 @@ def volume_llm_status() -> dict:
     }
 
 
+def openai_http_timeout(total: float, *, connect: float, write: float, read: float):
+    """Timeout object the installed OpenAI SDK accepts.
+
+    Current openai builds talk over httpx2 and reject httpx.Timeout before the
+    request is sent: Invalid timeout: expected a number, None, a tuple or
+    httpx2.Timeout, got <class 'httpx.Timeout'>. A plain read budget is the
+    fallback when httpx2 is not installed.
+    """
+    try:
+        import httpx2
+        return httpx2.Timeout(
+            float(total), connect=float(connect), write=float(write), read=float(read),
+        )
+    except Exception:
+        return float(read)
+
+
 def _provider_client(provider: str):
     """OpenAI-compatible client for kimi | deepseek.
 
@@ -942,11 +959,7 @@ def _provider_client(provider: str):
     """
     from openai import OpenAI
     # Connect 30s · write 60s · read long (report generation)
-    try:
-        import httpx
-        _timeout = httpx.Timeout(600.0, connect=30.0, write=60.0, read=600.0)
-    except Exception:
-        _timeout = 600.0
+    _timeout = openai_http_timeout(600.0, connect=30.0, write=60.0, read=600.0)
     p = (provider or "").lower().strip()
     if p in ("kimi", "volume") or (p == "" and kimi_configured()):
         if not kimi_configured():
@@ -8157,14 +8170,10 @@ def _client():
     # Imported lazily so the module can be loaded without the openai package
     # (e.g. for parser/word-render unit tests) — only needed at call time.
     from openai import OpenAI  # type: ignore
-    try:
-        import httpx
-        # read=180s is the wait for the next chunk, not three full attempts.
-        # ADBE 2026-09-23: read=150s plus the SDK's 2 retries became a 7.5 min
-        # "Request timed out" with no report.
-        timeout = httpx.Timeout(300.0, connect=15.0, write=30.0, read=180.0)
-    except Exception:
-        timeout = 180.0
+    # read=180s is the wait for the next chunk, not three full attempts.
+    # ADBE 2026-09-23: read=150s plus the SDK's 2 retries became a 7.5 min
+    # "Request timed out" with no report.
+    timeout = openai_http_timeout(300.0, connect=15.0, write=30.0, read=180.0)
     return OpenAI(
         api_key=get_grok_api_key(),
         base_url="https://api.x.ai/v1",

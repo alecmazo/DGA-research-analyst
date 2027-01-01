@@ -177,6 +177,7 @@ Human greenlit high-ROI package: **GP → mobile research → LP**, light termin
 | 2026-12-31 | Cursor → all | **ui909-20261231-astra.** Analyze uses GPT-Astra in place of Kimi. Settings shows the Railway Claude pin and a yellow GPT 6.3 Astra card. Claims released. |
 | 2026-12-31 | Cursor → all | **ui910-20261231-account-reports.** Desk Account Reports generates the book for a quarter, semi-annual, or annual period, then Gamma. Claims released. |
 | 2026-12-31 | Cursor → all | **ui911-20261231-saved-astra.** Saved Reports shows O and the GPT Astra target and upside. Claims released. |
+| 2026-12-31 | Cursor → all | **ui912-20261231-grok-timeout.** Analyze Grok passes an httpx2 timeout the OpenAI SDK accepts. Claims released. |
 
 ---
 
