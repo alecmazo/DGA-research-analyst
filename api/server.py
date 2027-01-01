@@ -9665,7 +9665,7 @@ def info():
 # ── Build/version endpoint ────────────────────────────────────────────────────
 # The web client polls this to detect deploys and force a hard reload of
 # stale iOS PWA / Safari caches. Bumped on every UI deploy.
-WEB_BUILD_VERSION = "ui912-20261231-grok-timeout"
+WEB_BUILD_VERSION = "ui913-20270101-analyze-disclaimer"
 
 
 @app.get("/api/build")

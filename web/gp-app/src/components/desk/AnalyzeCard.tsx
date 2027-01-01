@@ -537,6 +537,11 @@ export function AnalyzeCard({
   return (
     <div className={`${styles.heroCard} ${bare ? styles.heroBare : ''}`}>
       {!bare && <div className={styles.heroLabel}>Analyze Ticker</div>}
+      <p className={styles.heroDisclaimer}>
+        Analyze runs on the server. You can leave Desk, open Accounts, load Financials,
+        generate reports, and open a saved report while it works. Return to Desk to see
+        progress. Cancel stops the run. A deploy stops a run that is still going.
+      </p>
       <div className={styles.heroRow}>
         <input
           className={styles.heroInput}

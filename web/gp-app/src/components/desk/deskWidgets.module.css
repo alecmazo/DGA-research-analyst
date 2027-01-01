@@ -61,6 +61,18 @@
   margin-bottom: 8px;
 }
 
+.heroDisclaimer {
+  margin: 0 0 10px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(245, 197, 66, 0.45);
+  background: rgba(245, 197, 66, 0.12);
+  color: #f6e7b2;
+  font-size: 11.5px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+
 .heroRow {
   display: flex;
   gap: 8px;

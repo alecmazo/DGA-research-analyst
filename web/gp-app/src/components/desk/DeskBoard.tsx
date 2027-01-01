@@ -60,7 +60,7 @@ const DEFAULT_LAYOUT: DeskLayoutMap = {
   owned: { x: 0, y: 376, w: 400, h: 220 },
   reports: { x: 416, y: 0, w: 370, h: 440 },
   analyst: { x: 802, y: 0, w: 370, h: 248 },
-  analyze: { x: 802, y: 264, w: 370, h: 420 },
+  analyze: { x: 802, y: 264, w: 370, h: 500 },
   pulse: { x: 0, y: 612, w: 281, h: 280, collapsed: true },
   mpulse: { x: 297, y: 612, w: 281, h: 400, collapsed: true },
   movers: { x: 594, y: 612, w: 281, h: 420, collapsed: true },
